@@ -9,7 +9,9 @@ import WaslaCore
     var error: String?
     var login = SMAppService.mainApp.status == .enabled
     var transfers: [Transfer] = []
-    var dismissed: Set<String> = []
+    var phoneNotifications: [PhoneNotification] = []
+    var section: Section = .home
+    var openWindow: ((Section) -> Void)?
     var server: Server?
     var wake: NSObjectProtocol?
     var statusChanged: (() -> Void)?
@@ -25,6 +27,7 @@ import WaslaCore
             if let server {
                 notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
             }
+            server?.onNotificationList { [weak self] list in Task { @MainActor in self?.phoneNotifications = list } }
             server?.start()
             wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.server?.recover() } }
         } catch { self.error = error.localizedDescription }
@@ -79,6 +82,8 @@ import WaslaCore
     let model = Model()
     let popover = NSPopover()
     var item: NSStatusItem?
+    var window: NSWindow?
+    var initialStatus = true
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); self.item = item
         guard let button = item.button else { return }
@@ -94,10 +99,23 @@ import WaslaCore
         let host = NSHostingController(rootView: ContentView(model: model))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
+        model.openWindow = { [weak self] section in self?.showWindow(section) }
         model.statusChanged = { [weak self, weak button] in
-            button?.appearsDisabled = self?.model.status?.connected != true
+            guard let self else { return }
+            button?.appearsDisabled = self.model.status?.connected != true
+            if self.initialStatus, self.model.status != nil { self.initialStatus = false; if self.model.status?.peer != nil { self.showWindow(.home) } }
         }
         model.statusChanged?()
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { showWindow(model.section); return false }
+    func showWindow(_ section: Section) {
+        model.section = section; popover.performClose(nil)
+        if window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 680), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            w.title = "Wasla"; w.isReleasedWhenClosed = false; w.delegate = self
+            w.contentViewController = NSHostingController(rootView: MainWindow(model: model)); w.center(); window = w
+        }
+        NSApp.setActivationPolicy(.regular); window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
     @objc func togglePopover() { if popover.isShown { popover.performClose(nil) } else { showPopover() } }
     func showPopover() {
@@ -107,33 +125,28 @@ import WaslaCore
     }
 }
 
+extension AppDelegate: NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) { NSApp.setActivationPolicy(.accessory) }
+}
+
 struct ContentView: View {
     @Bindable var model: Model
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Wasla").font(.headline)
-            if let peer = model.status?.peer {
-                Text(peer)
-                Text(model.status?.connected == true ? "Connected" : "Waiting for phone")
-                Button("Forget phone") { model.server?.forget() }
-                Button("Send files…") { model.chooseFiles() }
-                let visible = model.transfers.filter { !model.dismissed.contains($0.id) }
-                if !visible.isEmpty {
-                    ScrollView { VStack(alignment: .leading, spacing: 12) {
-                        ForEach(visible) { transfer in TransferRow(transfer: transfer, model: model) }
-                    }.frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 250)
-                    Button("Clear finished") { for t in visible { switch t.state { case .done, .failed, .cancelled: model.dismissed.insert(t.id); default: break } } }
-                }
-            } else {
-                if let uri = model.status?.uri, let qr = model.qr(uri) {
-                    Image(nsImage: qr).interpolation(.none).resizable().frame(width: qr.size.width * floor(256 / qr.size.width), height: qr.size.height * floor(256 / qr.size.height)).padding(12).background(.white).frame(width: 280, height: 280)
-                } else { ProgressView("Preparing pairing code…") }
-                Text("Open Wasla on your phone and scan this code. Keep both devices on the same Wi-Fi.").fixedSize(horizontal: false, vertical: true)
-            }
+            Text(model.status?.peer ?? "No phone paired").font(.headline)
+            Text(model.status?.connected == true ? "Connected" : "Waiting for phone")
+            if model.status?.peer == nil { PairingView(model: model) }
+            Text("Drop files to send to phone").frame(maxWidth: .infinity, minHeight: 65).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            let running = model.transfers.filter { $0.state == .active || $0.state == .queued }
+            ForEach(Array(running.prefix(3))) { transfer in TransferRow(transfer: transfer, model: model) }
+            if running.count > 3 { Text("\(running.count - 3) more waiting").font(.caption) }
+            Button("Browse phone files") { model.openWindow?(.files) }
+            Button("Open Wasla") { model.openWindow?(.home) }
+            Button("Settings…") { model.openWindow?(.settings) }
             if let error = model.error ?? model.status?.error { Text(error).foregroundStyle(.red) }
             if model.notificationsBlocked { Text("Notifications are off. Allow Wasla in System Settings, Notifications.").fixedSize(horizontal: false, vertical: true) }
             Divider()
-            Toggle("Launch at login", isOn: Binding(get: { model.login }, set: { model.setLogin($0) }))
             Button("Quit Wasla") { NSApplication.shared.terminate(nil) }
         }.padding().frame(width: 320)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -172,5 +185,10 @@ struct TransferRow: View {
 }
 @main struct WaslaApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
-    var body: some Scene { Settings { EmptyView() } }
+    var body: some Scene {
+        Settings { EmptyView() }.commands {
+            CommandGroup(replacing: .appSettings) { Button("Settings…") { delegate.showWindow(.settings) }.keyboardShortcut(",") }
+            CommandGroup(replacing: .newItem) { Button("Close") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w") }
+        }
+    }
 }
