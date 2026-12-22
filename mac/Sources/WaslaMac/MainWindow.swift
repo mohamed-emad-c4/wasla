@@ -72,7 +72,10 @@ struct MainWindow: View {
     var files: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack { Text("Phone files").font(.title.bold()); Spacer(); Button("Refresh") { refresh() }; Button("Upload to phone…") { chooseUpload() }; Button("Download") { download(selection) }.disabled(selection.isEmpty) }
-            HStack { ForEach(shortcuts, id: \.1) { shortcut in Button(shortcut.0) { navigate(shortcut.1) } } }
+            // Wraps onto more rows instead of cutting the names in a narrow window.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading) {
+                ForEach(shortcuts, id: \.1) { shortcut in Button(shortcut.0) { navigate(shortcut.1) }.fixedSize() }
+            }
             HStack { Button("Internal storage") { navigate("") }; ForEach(Array(path.split(separator: "/").enumerated()), id: \.offset) { index, component in Text("›"); Button(String(component)) { navigate(path.split(separator: "/").prefix(index + 1).joined(separator: "/")) } } }
             TextField("Search this folder", text: $search).textFieldStyle(.roundedBorder)
             if model.status?.connected != true { Text("Phone is not connected.").foregroundStyle(.secondary) }

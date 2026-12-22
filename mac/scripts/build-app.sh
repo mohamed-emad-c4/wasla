@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 swift build -c release --disable-sandbox
 BIN=$(swift build -c release --disable-sandbox --show-bin-path)
-APP="$PWD/build/Wasla.app"
+# WASLA_APP builds somewhere else, for when the bundle in build/ is running.
+APP="${WASLA_APP:-$PWD/build/Wasla.app}"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/WaslaMac" "$APP/Contents/MacOS/WaslaMac"
 # iconutil rejects iconsets whose files carry extended attributes or AppleDouble companions.
