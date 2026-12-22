@@ -98,3 +98,29 @@ framing. Framed messages resume after them. Either side drops a data connection 
   connection and sends `file_done` as the first message instead of `file_get`. If the Mac gets a
   `file_offer` for an id it already saved, it replies `file_done` immediately.
 - Unpairing cancels all transfers and deletes partials and queued files.
+
+# Feature F4: notifications
+
+All messages travel on the control connection, after `welcome`. All types start with `notif_`.
+
+| type | direction | fields |
+| --- | --- | --- |
+| `notif_post` | phone → Mac | `key`, `pkg`, `app`, `title`, `text` (strings), `time` (ms since epoch), `canReply` (bool), `quiet` (bool) |
+| `notif_removed` | phone → Mac | `key` |
+| `notif_sync` | phone → Mac, once after `welcome` | `keys` (array): everything still showing on the phone |
+| `notif_dismiss` | Mac → phone | `key` |
+| `notif_reply` | Mac → phone | `key`, `id` (lowercase UUID), `text` |
+| `notif_reply_result` | phone → Mac | `key`, `id`, `ok` (bool) |
+
+- `key` is the phone's opaque notification id. A `notif_post` with a known key replaces that notification.
+- `quiet: true` means show without banner or sound: replays after reconnect, the user's own messages, and
+  "alert once" updates.
+- Limits (UTF-16 units, cut by the sender): `app` and `title` 200, `text` and reply `text` 4000, `key` 512.
+  `notif_sync.keys` holds at most the 50 newest; the phone replays only those.
+- After `welcome` the phone sends `notif_sync`, then a quiet `notif_post` for each key in it. The Mac
+  removes any notification whose key is not listed.
+- The phone does not send: its own notifications, ongoing or foreground-service ones, group summaries,
+  local-only ones, media playback, empty ones, and apps the user turned off.
+- Nothing is queued on the phone while disconnected; the replay covers it. A dismiss made on the Mac while
+  disconnected is sent after the next `notif_sync` if that key is still listed.
+- Notification content is never written to disk by either side. Unpairing removes it from the Mac.
