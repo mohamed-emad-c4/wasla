@@ -32,6 +32,12 @@ cd mac && bash scripts/build-app.sh && open build/Wasla.app
 3. ابعت لنفسك رسالة: لازم تظهر على الماك، وترد عليها أو تمسحها من هناك. ولو مسحتها من الموبايل تختفي من الماك.
 4. تقفل أي تطبيق من "Choose apps" على الموبايل.
 
+### تصفّح الملفات (F6)
+1. على الموبايل: من Home اضغط "Allow access" وفعّل All files access لـ Wasla.
+2. على الماك: من أيقونة وَصلة اضغط "Browse phone files".
+3. افتح فولدر، نزّل ملف أو فولدر (بيروح Downloads)، وارفع ملف أو اسحبه جوه الفولدر المفتوح.
+4. من Settings على الموبايل تقدر تقفل "File browsing".
+
 ### اختبارات الكود
 ```bash
 cd mac && swift test

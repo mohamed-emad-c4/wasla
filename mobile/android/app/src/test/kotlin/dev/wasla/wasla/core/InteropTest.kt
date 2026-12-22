@@ -93,4 +93,71 @@ class InteropTest {
             }
         } finally { directory.deleteRecursively() }
     }
+
+    /** The phone side of browsing against wasla-devserver run with --list "", --get selected and --send-to inbox FILE. */
+    @Test fun browse() {
+        val uri = System.getenv("WASLA_BROWSE_URI")
+        assumeTrue("WASLA_BROWSE_URI is not set", !uri.isNullOrBlank())
+        val peer = Pairing.parse(uri!!)
+        val phone = java.io.File(System.getenv("WASLA_BROWSE_ROOT")!!)
+        val directory = Files.createTempDirectory("wasla-browse").toFile()
+        try {
+            val keyStoreFile = directory.resolve("client.p12")
+            val keytool = java.io.File(System.getProperty("java.home"), "bin/keytool").absolutePath
+            val process = ProcessBuilder(keytool, "-genkeypair", "-alias", "wasla", "-keyalg", "EC", "-groupname", "secp256r1", "-sigalg", "SHA256withECDSA",
+                "-dname", "CN=Wasla Interop", "-validity", "365", "-storetype", "PKCS12", "-keystore", keyStoreFile.path, "-storepass", "interop-pass", "-keypass", "interop-pass", "-noprompt")
+                .redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().readText()
+            assertEquals(output, 0, process.waitFor())
+            val store = KeyStore.getInstance("PKCS12").apply { keyStoreFile.inputStream().use { load(it, "interop-pass".toCharArray()) } }
+            val km = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, "interop-pass".toCharArray()) }.keyManagers.first()
+            val tls = TlsClient(km)
+            val address = Address(peer.hosts.first(), peer.port)
+            val browse = Browse(phone)
+            val root = directory.resolve("transfers").apply { mkdirs() }
+            val commands = java.util.concurrent.ConcurrentLinkedQueue<org.json.JSONObject>()
+            tls.connect(address, peer.fingerprint) { }.use { socket ->
+                Frames.write(socket.outputStream, Messages.hello("Wasla JVM browse", peer.code))
+                assertEquals("welcome", Frames.read(socket.inputStream).getString("type"))
+                Transfers(root, tls, { _, _, _ -> error("Downloads is not used here") }, {}, { commands.add(it) }).use { transfers ->
+                    transfers.configureBrowse(browse, { true }) { file, name, dir, cancelled ->
+                        FolderUploads(root, browse, { true }, {}).publish(file, name, dir, cancelled)
+                    }
+                    transfers.connected(peer.copy(code = null, last = address))
+                    socket.soTimeout = 500
+                    val reader = FrameReader()
+                    val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60)
+                    var ping = 0L
+                    var settled = 0L
+                    while (System.nanoTime() < deadline) {
+                        while (true) { Frames.write(socket.outputStream, commands.poll() ?: break) }
+                        if (System.nanoTime() - ping > 5_000_000_000) { Frames.write(socket.outputStream, Messages.message("ping")); ping = System.nanoTime() }
+                        val m = try { reader.poll(socket.inputStream) } catch (_: java.net.SocketTimeoutException) { null }
+                        when (m?.getString("type")) {
+                            "ping" -> Frames.write(socket.outputStream, Messages.message("pong"))
+                            "fs_list" -> browse.listing(m.getString("req"), m.getString("path")).forEach { Frames.write(socket.outputStream, it) }
+                            "fs_get" -> {
+                                val paths = m.getJSONArray("paths")
+                                val sources = browse.expand((0 until paths.length()).map { paths.getString(it) })
+                                Frames.write(socket.outputStream, Messages.message("fs_queued").put("req", m.getString("req")).put("count", sources.size))
+                                sources.forEach { source ->
+                                    val file = browse.resolve(source.path)
+                                    transfers.enqueueBrowse(FileOffer(java.util.UUID.randomUUID().toString(), file.name, file.length(), FileOffer.hash(file), source.dir), source.path)
+                                }
+                            }
+                            "file_offer", "file_cancel" -> transfers.message(m)
+                        }
+                        val all = transfers.snapshot()
+                        assertTrue(all.toString(), all.none { it["state"] == "failed" })
+                        // Two downloads and one upload, then a moment for the Mac to read the last reply.
+                        if (all.size == 3 && all.all { it["state"] == "done" }) {
+                            if (settled == 0L) settled = System.nanoTime()
+                            if (System.nanoTime() - settled > 2_000_000_000) break
+                        }
+                    }
+                    assertEquals(transfers.snapshot().toString(), 3, transfers.snapshot().count { it["state"] == "done" })
+                }
+            }
+        } finally { directory.deleteRecursively() }
+    }
 }

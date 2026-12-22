@@ -58,7 +58,7 @@ struct MainWindow: View {
                 Text("Recent transfers").font(.headline)
                 ForEach(Array(model.transfers.suffix(5))) { TransferRow(transfer: $0, model: model) }
                 Text("Recent notifications").font(.headline)
-                ForEach(Array(model.phoneNotifications.prefix(5))) { Text("\($0.app): \($0.title)") }
+                ForEach(Array(model.phoneNotifications.prefix(5))) { item in HStack { AppIcon(data: item.icon); Text("\(item.app): \(item.title)") } }
             } }
         case .files: files.onAppear { refresh() }
         case .transfers:
@@ -138,7 +138,15 @@ struct NotificationRow: View {
     let notification: PhoneNotification
     let model: Model
     @State private var reply = ""
-    var body: some View { VStack(alignment: .leading) { HStack { Text(notification.app).bold(); Spacer(); Button("Dismiss") { model.server?.dismissNotification(notification.key) } }; Text(notification.title).bold(); Text(notification.text); if notification.canReply { HStack { TextField("Reply", text: $reply); Button("Send") { model.server?.replyNotification(notification.key, text: reply); reply = "" }.disabled(reply.isEmpty) } } }.padding(.vertical, 8) }
+    var body: some View { VStack(alignment: .leading) { HStack { AppIcon(data: notification.icon); Text(notification.app).bold(); Spacer(); Button("Dismiss") { model.server?.dismissNotification(notification.key) } }; Text(notification.title).bold(); Text(notification.text); if notification.canReply { HStack { TextField("Reply", text: $reply); Button("Send") { model.server?.replyNotification(notification.key, text: reply); reply = "" }.disabled(reply.isEmpty) } } }.padding(.vertical, 8) }
+}
+/// The sending app's logo, as the phone sent it.
+struct AppIcon: View {
+    let data: Data?
+    var body: some View {
+        if let data, let image = NSImage(data: data) { Image(nsImage: image).resizable().frame(width: 20, height: 20) }
+        else { Image(systemName: "app.badge").frame(width: 20, height: 20).foregroundStyle(.secondary) }
+    }
 }
 struct PairingView: View {
     let model: Model
