@@ -3,7 +3,7 @@ import AppKit
 import WaslaCore
 
 enum Section: String, CaseIterable, Identifiable {
-    case home = "Home", files = "Phone files", transfers = "Transfers", notifications = "Notifications", settings = "Settings"
+    case home = "Home", files = "Phone files", photos = "Photos", transfers = "Transfers", notifications = "Notifications", settings = "Settings"
     var id: String { rawValue }
 }
 
@@ -40,7 +40,7 @@ struct MainWindow: View {
             for provider in providers { _ = provider.loadObject(ofClass: URL.self) { url, _ in if let url { Task { @MainActor in send([url], folder: folder) } } } }
             return !providers.isEmpty
         }
-        .onChange(of: model.status?.connected) { _, connected in if connected == true && model.section == .files { refresh() } }
+        .onChange(of: model.status?.connected) { _, connected in if connected == true && model.section == .files { refresh() }; if connected == true && model.section == .photos { model.gallery?.refresh() } }
         .onChange(of: model.section) { _, section in if section == .files { refresh() } }
         // An upload that finishes while its folder is open should show up.
         .onChange(of: model.transfers.filter { $0.direction == .outgoing && $0.state == .done }.count) { old, new in
@@ -65,6 +65,8 @@ struct MainWindow: View {
                 ForEach(Array(model.phoneNotifications.prefix(5))) { item in HStack { AppIcon(data: item.icon); Text("\(item.app): \(item.title)") } }
             } }
         case .files: files.onAppear { refresh() }
+        case .photos:
+            if let gallery = model.gallery { GalleryView(gallery: gallery, connected: model.status?.connected == true) }
         case .transfers:
             VStack(alignment: .leading) { HStack { Text("Transfers").font(.title.bold()); Spacer(); Button("Clear finished") { model.server?.clearFinishedTransfers() } }; ScrollView { LazyVStack(alignment: .leading, spacing: 16) { ForEach(model.transfers) { TransferRow(transfer: $0, model: model); Divider() } } } }
         case .notifications:

@@ -22,6 +22,7 @@ import WaslaCore
     var screen: ScreenMirror?
     var links: LinkSharing?
     var media: MediaControl?
+    var gallery: Gallery?
     init() {
         do {
             server = try Server(transferUpdate: { [weak self] transfers in
@@ -34,6 +35,7 @@ import WaslaCore
                 screen = ScreenMirror(server: server)
                 links = LinkSharing(server: server)
                 media = MediaControl(server: server)
+                gallery = Gallery(server: server)
                 phoneFeatures = PhoneFeatures(server: server)
                 notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
             }
