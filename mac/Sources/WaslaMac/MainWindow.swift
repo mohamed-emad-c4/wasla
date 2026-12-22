@@ -3,7 +3,7 @@ import AppKit
 import WaslaCore
 
 enum Section: String, CaseIterable, Identifiable {
-    case home = "Home", files = "Phone files", photos = "Photos", messages = "Messages", transfers = "Transfers", notifications = "Notifications", settings = "Settings"
+    case home = "Home", files = "Phone files", photos = "Photos", messages = "Messages", apps = "Phone apps", camera = "Camera", transfers = "Transfers", notifications = "Notifications", settings = "Settings"
     var id: String { rawValue }
 }
 
@@ -71,6 +71,10 @@ struct MainWindow: View {
             if let gallery = model.gallery { GalleryView(gallery: gallery, connected: model.status?.connected == true) }
         case .messages:
             if let texts = model.texts { MessagesView(messages: texts, connected: model.status?.connected == true) }
+        case .apps:
+            if let screen = model.screen { AppsView(mirror: screen, connected: model.status?.connected == true) }
+        case .camera:
+            if let screen = model.screen { CameraView(mirror: screen, connected: model.status?.connected == true) }
         case .transfers:
             VStack(alignment: .leading) { HStack { Text("Transfers").font(.title.bold()); Spacer(); Button("Clear finished") { model.server?.clearFinishedTransfers() } }; ScrollView { LazyVStack(alignment: .leading, spacing: 16) { ForEach(model.transfers) { TransferRow(transfer: $0, model: model); Divider() } } } }
         case .notifications:

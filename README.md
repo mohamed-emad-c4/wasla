@@ -40,7 +40,7 @@ cd mac && bash scripts/build-app.sh && open build/Wasla.app
 
 ### المميزات الجديدة
 - **الحافظة:** من الماك تلقائي. من الموبايل: "Send clipboard to Mac"، أو زرار Quick Settings.
-- **شاشة الموبايل:** محتاجة scrcpy وWireless debugging، وزرارها "Show phone screen" على الماك.
+- **شاشة الموبايل:** محتاجة adb وWireless debugging، وزرارها "Show phone screen" على الماك. بتفتح في شباك من وَصلة نفسها، وكمان تطبيقات الموبايل (Phone apps) والكاميرا (Camera).
 - **اللينكات:** "Send browser page to phone" على الماك (وافق على التحكم في المتصفح أول مرة). ومن الموبايل: Share ثم Wasla.
 - **الصور:** قسم Photos على الماك. النقل التلقائي من Settings على الموبايل.
 - **سكانر وريموت:** من Home على الموبايل. تقليب السلايدات محتاج إذن Accessibility للماك.

@@ -19,7 +19,7 @@ import WaslaCore
     var phoneFeatures: PhoneFeatures?
     var notifications: MacNotifications?
     var clipboard: ClipboardSync?
-    var screen: ScreenMirror?
+    var screen: PhoneMirror?
     var links: LinkSharing?
     var media: MediaControl?
     var gallery: Gallery?
@@ -36,7 +36,7 @@ import WaslaCore
             }
             if let server {
                 clipboard = ClipboardSync(server: server)
-                screen = ScreenMirror(server: server)
+                screen = PhoneMirror(server: server)
                 links = LinkSharing(server: server)
                 media = MediaControl(server: server)
                 gallery = Gallery(server: server)
@@ -127,7 +127,7 @@ import WaslaCore
         }
         model.statusChanged?()
     }
-    func applicationWillTerminate(_ notification: Notification) { model.disk?.eject() }
+    func applicationWillTerminate(_ notification: Notification) { model.disk?.eject(); model.screen?.closeAll() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { showWindow(model.section); return false }
     func showWindow(_ section: Section) {
         model.section = section; popover.performClose(nil)
@@ -164,7 +164,7 @@ struct ContentView: View {
             let running = model.transfers.filter { $0.state == .active || $0.state == .queued }
             ForEach(Array(running.prefix(3))) { transfer in TransferRow(transfer: transfer, model: model) }
             if running.count > 3 { Text("\(running.count - 3) more waiting").font(.caption) }
-            if let screen = model.screen { Button("Show phone screen") { screen.show(); model.openWindow?(.home) }.disabled(model.status?.connected != true) }
+            if let screen = model.screen { Button("Show phone screen") { screen.show(.screen, title: "Phone screen"); model.openWindow?(.home) }.disabled(model.status?.connected != true) }
             if let links = model.links { Button("Send browser page to phone") { links.send() }.disabled(model.status?.connected != true); if !links.message.isEmpty { Text(links.message).font(.caption).fixedSize(horizontal: false, vertical: true) } }
             Button("Browse phone files") { model.openWindow?(.files) }
             Button("Open Wasla") { model.openWindow?(.home) }

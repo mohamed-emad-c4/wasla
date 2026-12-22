@@ -51,7 +51,7 @@
 | تصفّح الملفات | شباك رئيسي (SwiftUI) | `MANAGE_EXTERNAL_STORAGE`، ومنطق المسارات في Kotlin (`core`)، وطلبات `fs_*` على اتصال التحكم |
 | الحافظة | يراقب التغيير ويبعت | يكتب تلقائي، ويبعت بزرار في الإعدادات السريعة |
 | الإشعارات | إشعارات macOS الأصلية (UserNotifications) بزرارين: Reply وDismiss | NotificationListenerService وRemoteInput، واختيار التطبيقات من شاشة Flutter |
-| الشاشة | زرار "اعرض الموبايل" يشغّل scrcpy | Developer options ثم Wireless debugging |
+| الشاشة | زرار "Show phone screen" يفتح شباك في وَصلة | Developer options ثم Wireless debugging |
 
 ## مميزات النسخة 5
 كل ميزة في ملف لوحده على الطرفين، ورسايلها JSON على اتصال التحكم (`protocol/PROTOCOL.md`).
@@ -59,7 +59,7 @@
 | الميزة | على الماك | على الموبايل |
 | --- | --- | --- |
 | الحافظة | يراقب NSPasteboard (ويتجاهل كلمات السر) | يكتب مباشرة، ويقرأ من Activity شفافة بعد ضغطة |
-| الشاشة | `adb` (mDNS) ثم `scrcpy` | Wireless debugging |
+| الشاشة | `adb` (mDNS) ثم `scrcpy-server` | Wireless debugging |
 | البطارية / فين موبايلي | كارت وإشعار | `ACTION_BATTERY_CHANGED`، وصوت على قناة المنبّه |
 | اللينكات | AppleScript للمتصفح، `NSWorkspace` للفتح | إشعار يفتح اللينك (أندرويد بيمنع الفتح من الخلفية) |
 | ميديا الموبايل | أزرار | `MediaSessionManager` (بإذن الإشعارات الموجود) |
@@ -72,9 +72,9 @@
 | الميزة | على الماك | على الموبايل |
 | --- | --- | --- |
 | SMS | قسم Messages | `content://sms` و`SmsManager`، وإذن READ_SMS وSEND_SMS وREAD_CONTACTS |
-| تطبيق في شباك | `scrcpy --new-display --start-app` | Wireless debugging |
+| الشاشة وتطبيق في شباك | محرك Swift جوه وَصلة يكلّم `scrcpy-server` (في `mac/vendor/scrcpy`)، ويعرض H.264 بـ AVFoundation | Wireless debugging |
 | Finder | سيرفر WebDAV على 127.0.0.1 بيترجم لـ `fs_*` | رسايل كتابة جديدة تحت نفس بوابة File browsing |
-| الكاميرا | `scrcpy --video-source=camera` | Wireless debugging، أندرويد 12+ |
+| الكاميرا والمايك | نفس المحرك (`video_source=camera`)، وWebSocket على 127.0.0.1:47822 لإضافة Chrome (`mac/chrome-extension`) بمفتاح سري وOrigin محدد | Wireless debugging، أندرويد 12+ |
 
 ## القرارات
 
@@ -87,7 +87,7 @@
 | الأساس | من الصفر + محرك scrcpy | تعديل KDE Connect | ما نورثش تصميمه ونقص نسخة الماك | متفق عليه |
 | الشاشة | scrcpy في شباكه أولًا | شباك وَصلة يستقبل الفيديو، أو MediaProjection من تطبيقنا | أسرع تنفيذ بأداء وتحكم كاملين | متفق عليه |
 
-لو الشاشة انتقلت جوه وَصلة بعدين: بروتوكول scrcpy داخلي وبيتغير بين الإصدارات، فلازم نثبّت نسخة السيرفر. علشان كده جزء الشاشة يبقى معزول عن الباقي.
+الشاشة اتنقلت جوه وَصلة (2026-12-22): بروتوكول scrcpy داخلي وبيتغير بين الإصدارات، فنسخة السيرفر متثبتة (5.2)، والمحرك معزول في `WaslaCore/Scrcpy*.swift`.
 
 ## قيود ومخاطر
 

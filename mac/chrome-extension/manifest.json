@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Wasla phone camera",
+  "version": "1.0",
+  "description": "Offers your phone's camera and microphone, sent by Wasla on this Mac, to Google Meet and Zoom.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5kjSN7vZ23Sc1ZlPeQVDWWOI6KcPnY1mS3zeHEjJj1vcesJdUUbwlEDHTF4948QVnhwc0wVtcsjXcZVypjBUgLSZh/uMvhNhzXpMr1YbPLt4HJs5m5tvThKX7YZFGh9BCmgWzrldk280rz3995eEBvYQvxfKe5AbyLuufgjTcnx9ZRbin90mEz9anT17RpWDJmwql8RnyPxXBaOo7kUcfCJT9C4Yg8PblMTXkdRdeBf634pbR9XwWcnWB3Cm2WznifwTwxb6pChC9ZzWug+HBSC9w/q5mVaO86GLGTlSXNVCmPLBiEipSmn6tqFzSXjqBpCkS4tpqJo+3rYvJgqBSQIDAQAB",
+  "content_scripts": [
+    { "matches": ["https://meet.google.com/*", "https://*.zoom.us/*"], "js": ["inject.js"], "run_at": "document_start", "all_frames": true, "world": "MAIN" }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["bridge.html"], "matches": ["https://meet.google.com/*", "https://*.zoom.us/*"] }
+  ],
+  "host_permissions": ["http://127.0.0.1/*"]
+}
