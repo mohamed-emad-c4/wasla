@@ -71,9 +71,12 @@ class ConnectionService : Service(), SessionHost {
         transfersChanged()
     }
     private fun addFeatures() {
+        features.add(PhoneStatus(this))
+        features.add(FindPhone(this))
     }
     override fun featureMessage(message: org.json.JSONObject) { main.post { if (instance === this) features.forEach { it.message(message) } } }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "dev.wasla.wasla.STOP_RING") features.filterIsInstance<FindPhone>().forEach { it.stop() }
         // This service is private. Pairing input originates solely in the in-app scanner bridge.
         intent?.getStringExtra("scan")?.let {
             try { session?.pair(Pairing.parse(it)) } catch (_: Exception) { status(state, "This is not a valid Wasla pairing QR code.") }

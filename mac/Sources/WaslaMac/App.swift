@@ -16,6 +16,7 @@ import WaslaCore
     var wake: NSObjectProtocol?
     var statusChanged: (() -> Void)?
     var notificationsBlocked = false
+    var phoneFeatures: PhoneFeatures?
     var notifications: MacNotifications?
     init() {
         do {
@@ -25,6 +26,7 @@ import WaslaCore
                 Task { @MainActor in self?.status = status; self?.statusChanged?() }
             }
             if let server {
+                phoneFeatures = PhoneFeatures(server: server)
                 notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
             }
             server?.onNotificationList { [weak self] list in Task { @MainActor in self?.phoneNotifications = list } }
@@ -137,6 +139,7 @@ struct ContentView: View {
             Text(model.status?.peer ?? "No phone paired").font(.headline)
             Text(model.status?.connected == true ? "Connected" : "Waiting for phone")
             if model.status?.peer == nil { PairingView(model: model) }
+            PhoneFeaturesView(model: model)
             Text("Drop files to send to phone").frame(maxWidth: .infinity, minHeight: 65).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             let running = model.transfers.filter { $0.state == .active || $0.state == .queued }
             ForEach(Array(running.prefix(3))) { transfer in TransferRow(transfer: transfer, model: model) }
