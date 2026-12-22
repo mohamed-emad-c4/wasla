@@ -25,7 +25,11 @@ fun registerFeatureChannel(activity: Activity, messenger: BinaryMessenger) {
                 "status" -> result.success(mapOf("tileRequest" to (Build.VERSION.SDK_INT >= 33),
                     "autoPhotos" to AutoPhotosSettings(activity).enabled, "filesAllowed" to FileAccess(activity).allowed,
                     "callsAllowed" to callPermissions.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
-                    "smsAllowed" to smsPermissions.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }))
+                    "smsAllowed" to smsPermissions.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
+                    "phoneBookAllowed" to phoneBookPermissions.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
+                    "scheduled" to ScheduledSms.schedule(activity).list().map {
+                        mapOf("id" to it.id, "to" to it.name.ifEmpty { it.to }, "text" to it.text, "at" to it.at, "state" to it.state)
+                    }))
                 "setAutoPhotos" -> {
                     AutoPhotosSettings(activity).enabled = call.arguments as Boolean
                     ConnectionService.instance?.autoPhotosChanged()
@@ -34,6 +38,10 @@ fun registerFeatureChannel(activity: Activity, messenger: BinaryMessenger) {
                 "scan" -> { activity.startActivity(Intent(activity, ScanActivity::class.java)); result.success(null) }
                 "allowCalls" -> { activity.requestPermissions(callPermissions, 43); result.success(null) }
                 "allowSms" -> { activity.requestPermissions(smsPermissions, 44); result.success(null) }
+                "allowPhoneBook" -> { activity.requestPermissions(phoneBookPermissions, 45); result.success(null) }
+                // Answered when the list has changed, so the screen can read it again.
+                "cancelScheduled" -> ScheduledSms.cancel(activity, call.arguments as String) { activity.runOnUiThread { result.success(null) } }
+                "sendScheduled" -> ScheduledSms.sendNow(activity, call.arguments as String) { activity.runOnUiThread { result.success(null) } }
                 "remote" -> {
                     val service = ConnectionService.instance
                     if (service == null || !service.connected) result.error("wasla", "Not connected to your Mac.", null)

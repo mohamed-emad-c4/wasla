@@ -29,6 +29,8 @@ struct BrowseWire: Codable {
     var reason: String?
     var free: Int64?
     var total: Int64?
+    /// Convert photos before sending them: "jpeg" or "small".
+    var photo: String?
     struct Entry: Codable { let name: String; let dir: Bool; let size: Int64; let time: Double }
 }
 final class BrowseGroup {
@@ -67,13 +69,14 @@ struct BrowseState {
         pending[wire.req] = Pending(deadline: Date().addingTimeInterval(20), path: path, listing: completion)
         return wire
     }
-    mutating func download(_ paths: [String], completion: @escaping @Sendable (Result<Int, BrowseError>) -> Void) -> [BrowseWire] {
+    mutating func download(_ paths: [String], photo: PhotoSize = .original, completion: @escaping @Sendable (Result<Int, BrowseError>) -> Void) -> [BrowseWire] {
         guard !paths.isEmpty, paths.allSatisfy(Self.valid) else { completion(.failure(.invalid_path)); return [] }
-        var frames: [BrowseWire] = []; var wire = BrowseWire(type: "fs_get", paths: [])
+        let size = photo == .original ? nil : photo.rawValue
+        var frames: [BrowseWire] = []; var wire = BrowseWire(type: "fs_get", paths: [], photo: size)
         for path in paths {
             var next = wire; next.paths!.append(path)
             if (try? JSONEncoder().encode(next).count) ?? Int.max > 65536 {
-                frames.append(wire); wire = BrowseWire(type: "fs_get", paths: [path])
+                frames.append(wire); wire = BrowseWire(type: "fs_get", paths: [path], photo: size)
             } else { wire = next }
         }
         frames.append(wire)

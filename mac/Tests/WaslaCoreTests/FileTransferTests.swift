@@ -186,4 +186,60 @@ extension CoreTests {
         try await eventually { server.transfers.first { $0.id == pending.id }?.state == .cancelled && !server.transfers.contains { $0.state == .queued || $0.state == .active } }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("server/transfers").path), [])
     }
+    func testQueueSurvivesRestartAndHistoryIsKept() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("wasla-restart-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let source = root.appendingPathComponent("waiting.bin"); try Data([1, 2, 3]).write(to: source)
+        func open() throws -> FileTransfers {
+            try FileTransfers(directory: root, downloads: root.appendingPathComponent("downloads"), update: { _ in }, control: { _ in })
+        }
+        let first = try open()
+        first.enqueue([source], dir: "Documents")
+        try await eventually { first.transfers.count == 1 }
+        let id = first.transfers[0].id
+        let second = try open()
+        try await eventually { second.transfers.count == 1 }
+        XCTAssertEqual(second.transfers[0].id, id)
+        XCTAssertEqual(second.transfers[0].state, .queued)
+        second.cancel(id)
+        try await eventually { second.transfers[0].state == .cancelled }
+        let third = try open()
+        XCTAssertTrue(third.transfers.isEmpty)
+        let saved = try JSONDecoder().decode([TransferRecord].self, from: Data(contentsOf: root.appendingPathComponent("history.json")))
+        XCTAssertEqual(saved.map(\.id), [id])
+        XCTAssertEqual(saved.first?.outcome, "cancelled")
+    }
+    func testAskingAgainReplacesADeadConnection() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("wasla-stale-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let downloads = root.appendingPathComponent("downloads"), snapshot = Snapshot()
+        let server = try Server(directory: root.appendingPathComponent("server"), loopbackQR: true, downloads: downloads, update: snapshot.update)
+        server.start(); defer { server.stop() }
+        for _ in 0..<100 { if snapshot.get() != nil { break }; try await Task.sleep(for: .milliseconds(100)) }
+        let qr = try PairingURI(XCTUnwrap(snapshot.get(), "Listener failed: " + snapshot.diagnostic()))
+        let identity = try Identity(directory: root.appendingPathComponent("phone"))
+        let control = Client(identity: identity, uri: qr); defer { control.connection.cancel() }
+        try await control.start()
+        _ = try await control.exchange(Message("hello", v: 1, name: "Phone", code: qr.code))
+        let bytes = Data((0..<(1024 * 1024)).map { _ in UInt8.random(in: 0...255) })
+        let id = UUID().uuidString.lowercased()
+        let offer = Message("file_offer", name: "stale.bin", id: id, size: Int64(bytes.count), sha256: digest(bytes))
+        let first = Client(identity: identity, uri: qr); defer { first.connection.cancel() }
+        try await first.start()
+        _ = try await first.exchange(offer)
+        try await first.write(bytes.prefix(200_000))
+        try await eventually { (server.transfers.first { $0.id == id }?.done ?? 0) > 0 }
+        // The first connection is never closed, as when the phone's Wi-Fi drops.
+        let second = Client(identity: identity, uri: qr); defer { second.connection.cancel() }
+        try await second.start()
+        let resumed = try await second.exchange(offer)
+        XCTAssertEqual(resumed.type, "file_accept")
+        let offset = try XCTUnwrap(resumed.offset)
+        XCTAssertGreaterThan(offset, 0)
+        try await second.write(bytes.dropFirst(Int(offset)))
+        let done = try await second.message()
+        XCTAssertEqual(done.type, "file_done")
+        XCTAssertEqual(digest(try Data(contentsOf: downloads.appendingPathComponent("stale.bin"))), digest(bytes))
+    }
 }

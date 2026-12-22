@@ -11,6 +11,7 @@ import WaslaCore
     private(set) var thumbnails: [Int64: NSImage] = [:]
     private(set) var message = ""
     var selection = Set<Int64>()
+    var downloadSize = PhotoSize.original
     @ObservationIgnored private var queue = ThumbQueue()
     private let server: Server
     init(server: Server) {
@@ -62,7 +63,7 @@ import WaslaCore
         let paths = items.filter { selection.contains($0.id) }.map(\.path)
         guard !paths.isEmpty else { return }
         message = "Preparing download…"
-        server.download(paths: paths) { [weak self] result in Task { @MainActor in
+        server.download(paths: paths, photo: downloadSize) { [weak self] result in Task { @MainActor in
             switch result {
             case .success(let count): self?.message = count == 1 ? "1 photo is downloading to Downloads." : "\(count) photos are downloading to Downloads."
             case .failure: self?.message = "Could not download from the phone."
@@ -72,7 +73,7 @@ import WaslaCore
 }
 
 struct GalleryView: View {
-    let gallery: Gallery
+    @Bindable var gallery: Gallery
     let connected: Bool
     /// The photos come newest first, so a day is one run of them.
     private var days: [(title: String, items: [PhotoItem])] {
@@ -93,6 +94,7 @@ struct GalleryView: View {
         VStack(alignment: .leading, spacing: 14) {
             PageHeader(symbol: "photo", title: "Photos", subtitle: gallery.selection.isEmpty ? "The newest photos on your phone" : "\(gallery.selection.count) selected") {
                 Button("Refresh", systemImage: "arrow.clockwise") { gallery.refresh() }.buttonStyle(.pill).disabled(!connected)
+                Picker("Download as", selection: $gallery.downloadSize) { ForEach(PhotoSize.allCases, id: \.rawValue) { Text($0.title).tag($0) } }.labelsHidden().fixedSize()
                 Button("Download", systemImage: "square.and.arrow.down") { gallery.download() }.buttonStyle(.primaryPill).disabled(!connected || gallery.selection.isEmpty)
             }
             if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }

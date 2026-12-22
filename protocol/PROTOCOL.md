@@ -226,3 +226,58 @@ All on the control connection, after `welcome`. A receiver ignores a type it doe
 
 A gallery download is a normal `fs_get` with the item's `path`, under the same "File browsing" gate. Automatic
 photo transfer and scans are normal F2 phone-to-Mac transfers (`dir` = `Wasla Photos` for automatic photos).
+
+# Features F33–F40
+
+All on the control connection, after `welcome`. An older peer ignores what it does not know, so the Mac gives up
+on a request after 15–30 s and says the phone app may need updating.
+
+## Call log and contacts (F33, F34)
+| type | direction | fields |
+| --- | --- | --- |
+| `calls_list` | Mac → phone | `req`, optional `before` (ms) for older ones |
+| `calls` | phone → Mac | `req`, `items`: `{id, number, name, type, time (ms), duration (s)}` newest first, `more`. Or `reason`: `not_allowed` \| `io`. `type`: `incoming` \| `outgoing` \| `missed` \| `rejected` \| `blocked` \| `other` |
+| `contacts_search` | Mac → phone | `req`, `query` (0..100; empty lists favourites first) |
+| `contacts` | phone → Mac | `req`, `items`: `{id, name, numbers: [{number, label}]}` (at most 60), `more`. Or `reason` |
+| `call_dial` | Mac → phone | `req`, `number`. Digits and `+` only: `*` and `#` codes are refused |
+| `call_dialed` | phone → Mac | `req`, `ok`; when not ok, `reason`: `not_allowed` \| `invalid` \| `failed` |
+
+The call runs on the phone. No call audio reaches the Mac.
+
+## Scheduled messages (F35)
+The phone owns the list, keeps it on disk and does the sending.
+
+| type | direction | fields |
+| --- | --- | --- |
+| `sched_add` | Mac → phone | `req`, `id` (lowercase UUID), `to`, `name`, `text` (1..1600), `at` (ms). The same `id` twice is one message |
+| `sched_cancel` | Mac → phone | `id`: cancels a waiting message or removes a finished one; ignored while `sending` |
+| `sched_send_now` | Mac → phone | `id` of a `missed` message, on the user's press only |
+| `sched_list` | Mac → phone | `req` |
+| `sched_state` | phone → Mac | The list, after `welcome`, on request and on change: `items`: `{id, to, name, text, at, state, reason?}`, `more` (bool, further frames follow). Or the answer to `sched_add`: `req` and, when refused, `error`: `not_allowed` \| `invalid` \| `bad_time` \| `too_many` \| `failed`, without `items` |
+
+- `state`: `pending` → `sending` → `sent` \| `failed`; or `pending` → `missed` when its time passed more than
+  10 minutes ago (phone off, not yet unlocked after a restart). A missed message is never sent without a press.
+- `sending` is written to disk before the radio gets the message, so it can never be sent twice. No answer in
+  5 minutes: `failed`, `reason` `unconfirmed`, and nothing is retried.
+
+## Saving an edited file (F40)
+The Mac reads the file with `fs_read` and remembers the SHA-256 of what it got (`base`).
+
+| type | direction | fields |
+| --- | --- | --- |
+| `fs_replace` | Mac → phone | `req`, `path`, `size`, `sha256` (of the new content), `base` |
+| `fs_take` | phone → Mac, first message on a data connection | `req`; the Mac sends `size` bytes |
+| `fs_ok` | phone → Mac, on the same connection | `req`, `path` (where it was saved), `conflict` (bool). Or `fs_error` |
+
+The phone writes to a hidden `.wasla-put-` file, checks size and hash, and only then decides:
+the target already has `sha256` (a lost answer) → done; it still has `base` → a copy of the old file goes to
+`Wasla Trash` and the new one is renamed over it; otherwise both are kept, the Mac's as
+`name (edited on Mac).ext`, with `conflict: true`. Same gate as browsing.
+
+## Photos in other sizes (F39)
+`fs_get` may carry `photo`: `jpeg` \| `small` (2048 px). Image files in the request are then converted on the
+phone and sent as `name.jpg`; other files, and photos that cannot be converted, go as they are.
+
+## Resume (F37)
+No new messages. The Mac keeps its outgoing queue on disk, so a restart does not lose it, and a data connection
+asking again for a file replaces the earlier one for that file at once instead of waiting for it to time out.

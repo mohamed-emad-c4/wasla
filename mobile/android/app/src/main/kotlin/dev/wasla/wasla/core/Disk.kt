@@ -82,12 +82,62 @@ class Disk(private val root: File) {
         } finally { partial.delete() }
     }
 
-    companion object { const val TRASH = "Wasla Trash" }
+    data class Replaced(val path: String, val conflict: Boolean)
+
+    /**
+     * Saves an edit of `path` made from the content `base` (F40). The new bytes go to a hidden file first and are
+     * checked against `sha256`; the old file is only replaced if it is still `base`, after a copy of it has gone to
+     * the trash. If it changed meanwhile, both are kept.
+     */
+    fun replace(path: String, size: Long, sha256: String, base: String, receive: (java.io.OutputStream) -> Unit): Replaced {
+        val file = target(path)
+        if (file.isDirectory) throw BrowseFailure("exists")
+        val folder = file.parentFile!!
+        if (size + file.length() + 1024 * 1024 > folder.usableSpace) throw BrowseFailure("no_space")
+        val partial = File(folder, ".wasla-put-" + java.util.UUID.randomUUID())
+        try {
+            FileOutputStream(partial).use { receive(it); it.fd.sync() }
+            if (partial.length() != size || FileOffer.hash(partial) != sha256) throw BrowseFailure("io")
+            synchronized(replacing) {
+                val current = if (file.isFile) FileOffer.hash(file) else null
+                // The answer to an earlier save was lost: it is already there.
+                if (current == sha256) return Replaced(path, false)
+                if (current == base) {
+                    keep(file)
+                    // A rename over the file: there is no moment with no file, or with half of one.
+                    move(partial, file)
+                    return Replaced(path, false)
+                }
+                val dot = file.name.lastIndexOf('.')
+                val stem = if (dot > 0) file.name.substring(0, dot) else file.name
+                val ext = if (dot > 0) file.name.substring(dot) else ""
+                val wanted = "$stem (edited on Mac)$ext"
+                fun inside(name: String) = if ('/' in path) path.substringBeforeLast('/') + "/" + name else name
+                val same = folder.listFiles()?.firstOrNull {
+                    it.isFile && it.name.startsWith("$stem (edited on Mac)") && it.length() == size && FileOffer.hash(it) == sha256
+                }
+                if (same != null) return Replaced(inside(same.name), true)
+                val name = FileNames.unique(wanted) { File(folder, it).exists() }
+                move(partial, File(folder, name))
+                return Replaced(inside(name), true)
+            }
+        } finally { partial.delete() }
+    }
+
+    /** A copy in the trash, leaving the file itself in place. */
+    private fun keep(file: File) {
+        val folder = File(trash, file.parentFile!!.relativeTo(root.canonicalFile).path)
+        if (!folder.isDirectory && !folder.mkdirs()) throw BrowseFailure("io")
+        val name = FileNames.unique(file.name) { File(folder, it).exists() }
+        try { Files.copy(file.toPath(), File(folder, name).toPath()) } catch (_: java.io.IOException) { throw BrowseFailure("io") }
+    }
+
+    companion object { const val TRASH = "Wasla Trash"; private val replacing = Any() }
 }
 
 /** One disk request from the Mac. File bytes travel on a data connection of their own. */
 object DiskRequest {
-    val types = setOf("fs_read", "fs_write", "fs_mkdir", "fs_delete", "fs_move")
+    val types = setOf("fs_read", "fs_write", "fs_replace", "fs_mkdir", "fs_delete", "fs_move")
 
     fun run(message: JSONObject, disk: Disk, connect: () -> Socket, reply: (JSONObject) -> Unit) {
         val req = message.optString("req")
@@ -123,6 +173,27 @@ object DiskRequest {
                             socket.soTimeout = 30_000
                             try { socket.getInputStream().read() } catch (_: java.io.IOException) { }
                         }
+                    }
+                }
+                "fs_replace" -> {
+                    val size = message.getLong("size")
+                    val sha = message.getString("sha256")
+                    val base = message.getString("base")
+                    if (size < 0) throw BrowseFailure("io")
+                    disk.target(path)
+                    connect().use { socket ->
+                        socket.soTimeout = 30_000
+                        val output = socket.getOutputStream()
+                        val done = try {
+                            val result = disk.replace(path, size, sha, base) { file ->
+                                Frames.write(output, answer("fs_take"))
+                                FileData.copy(socket.getInputStream(), file, size, 0, { false }, { })
+                            }
+                            answer("fs_ok").put("path", result.path).put("conflict", result.conflict)
+                        } catch (e: BrowseFailure) { error(e) }
+                        Frames.write(output, done)
+                        socket.soTimeout = 30_000
+                        try { socket.getInputStream().read() } catch (_: java.io.IOException) { }
                     }
                 }
                 "fs_write" -> {

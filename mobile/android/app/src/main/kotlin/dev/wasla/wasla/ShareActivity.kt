@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
 import dev.wasla.wasla.core.*
+import dev.wasla.wasla.features.PhotoConvert
 import java.util.UUID
 
 /** Keep the activity (and temporary URI grant) alive until staging has finished. */
@@ -56,6 +57,15 @@ class ShareActivity : Activity() {
         }
         val uris = pendingUris ?: return
         pendingUris = null
+        if (uris.none { isPhoto(it) }) { begin(uris); return }
+        val sizes = arrayOf("original", "jpeg", "small")
+        android.app.AlertDialog.Builder(this).setTitle("Send photos as")
+            .setItems(arrayOf("Original", "JPEG, full size", "Smaller JPEG (2048 px)")) { _, which -> photoSize = sizes[which]; begin(uris) }
+            .setOnCancelListener { finish() }.show()
+    }
+    private var photoSize = "original"
+    private fun isPhoto(uri: Uri) = try { contentResolver.getType(uri).orEmpty().let { it.startsWith("image/") && it != "image/gif" } } catch (_: Exception) { false }
+    private fun begin(uris: List<Uri>) {
         try { ConnectionService.start(this) } catch (_: Exception) { message("Could not start Wasla. Open Wasla and try again."); finish(); return }
         awaitService(uris, android.os.SystemClock.elapsedRealtime() + 10000)
     }
@@ -94,8 +104,13 @@ class ShareActivity : Activity() {
                             }
                             output.fd.sync()
                         } } ?: throw TransferFailure("io")
-                        val offer = FileOffer(id, FileNames.sanitize(name), staging.length(), FileOffer.hash(staging))
-                        check(staging.renameTo(out))
+                        // If a photo cannot be converted, the original goes as it is.
+                        val converted = photoSize != "original" && isPhoto(uri) && try {
+                            PhotoConvert.convert(staging, out, photoSize); name = PhotoConvert.jpegName(name); true
+                        } catch (_: Exception) { out.delete(); false } catch (_: OutOfMemoryError) { out.delete(); false }
+                        val content = if (converted) out else staging
+                        val offer = FileOffer(id, FileNames.sanitize(name), content.length(), FileOffer.hash(content))
+                        if (!converted) check(staging.renameTo(out))
                         // onCreate of the service is dispatched on main before this task is posted.
                         val accepted = java.util.concurrent.CountDownLatch(1)
                         var error: Exception? = null

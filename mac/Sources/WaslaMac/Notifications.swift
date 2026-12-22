@@ -13,17 +13,23 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, Sendab
         super.init()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        let dismiss = UNNotificationAction(identifier: "dismiss", title: "Dismiss", options: [])
-        let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [], textInputButtonTitle: "Send", textInputPlaceholder: "Message")
-        let reject = UNNotificationAction(identifier: "reject", title: "Reject", options: [.destructive])
-        let silence = UNNotificationAction(identifier: "silence", title: "Silence", options: [])
-        center.setNotificationCategories([
-            UNNotificationCategory(identifier: "call", actions: [reject, silence], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: "phone", actions: [dismiss], intentIdentifiers: [], options: [.customDismissAction]),
-            UNNotificationCategory(identifier: "phone.reply", actions: [reply, dismiss], intentIdentifiers: [], options: [.customDismissAction]),
-        ])
+        setReplies([])
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in blocked(!granted) }
         server.onNotification { [weak self] event in self?.handle(event) }
+    }
+
+    /// A quick reply picked from a notification's menu is sent as it is.
+    func setReplies(_ replies: [String]) {
+        let dismiss = UNNotificationAction(identifier: "dismiss", title: "Dismiss", options: [])
+        let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [], textInputButtonTitle: "Send", textInputPlaceholder: "Message")
+        let quick = replies.prefix(4).map { UNNotificationAction(identifier: "quick:" + $0, title: "Send “\($0)”", options: []) }
+        let reject = UNNotificationAction(identifier: "reject", title: "Reject", options: [.destructive])
+        let silence = UNNotificationAction(identifier: "silence", title: "Silence", options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: "call", actions: [reject, silence], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "phone", actions: [dismiss], intentIdentifiers: [], options: [.customDismissAction]),
+            UNNotificationCategory(identifier: "phone.reply", actions: [reply] + quick + [dismiss], intentIdentifiers: [], options: [.customDismissAction]),
+        ])
     }
 
     private func handle(_ event: PhoneEvent) {
@@ -79,7 +85,8 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, Sendab
             switch response.actionIdentifier {
             case "reply": if let text = (response as? UNTextInputNotificationResponse)?.userText { server.replyNotification(request.identifier, text: text) }
             case "dismiss", UNNotificationDismissActionIdentifier: server.dismissNotification(request.identifier)
-            default: break
+            default:
+                if response.actionIdentifier.hasPrefix("quick:") { server.replyNotification(request.identifier, text: String(response.actionIdentifier.dropFirst(6))) }
             }
         }
         if request.content.userInfo["call"] != nil && ["reject", "silence"].contains(response.actionIdentifier) {

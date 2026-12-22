@@ -27,12 +27,22 @@ import WaslaCore
     var calls: Calls?
     var texts: TextMessages?
     var disk: PhoneDisk?
+    var phoneBook: PhoneBook?
+    var editing: Editing?
+    let replies = Replies()
+    var history: [TransferRecord] = []
+    var photoChoice = UserDefaults.standard.string(forKey: "photoChoice") ?? "ask" {
+        didSet { UserDefaults.standard.set(photoChoice, forKey: "photoChoice") }
+    }
+    @ObservationIgnored private var wasConnected = false
+    /// Files handed over one at a time (a drop) are sent, and asked about, together.
+    @ObservationIgnored private var outbox: [(url: URL, folder: String?)] = []
     init() {
         do {
             server = try Server(transferUpdate: { [weak self] transfers in
                 Task { @MainActor in self?.transfers = transfers }
             }) { [weak self] status in
-                Task { @MainActor in self?.status = status; if !status.connected { self?.calls?.disconnected(); self?.texts?.disconnected(); self?.disk?.eject() }; self?.statusChanged?() }
+                Task { @MainActor in self?.connectionChanged(status) }
             }
             if let server {
                 clipboard = ClipboardSync(server: server)
@@ -45,17 +55,68 @@ import WaslaCore
                 texts = TextMessages(server: server)
                 disk = PhoneDisk(server: server)
                 phoneFeatures = PhoneFeatures(server: server)
+                phoneBook = PhoneBook(server: server)
+                editing = Editing(server: server, peer: { [weak self] in self?.status?.peer }, connected: { [weak self] in self?.status?.connected == true })
                 notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
+                notifications?.setReplies(replies.list)
+                replies.changed = { [weak self] list in self?.notifications?.setReplies(list) }
+                server.onHistory { [weak self] records in Task { @MainActor in self?.history = records } }
             }
             server?.onNotificationList { [weak self] list in Task { @MainActor in self?.phoneNotifications = list } }
             server?.start()
             wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.server?.recover() } }
         } catch { self.error = error.localizedDescription }
     }
-    func send(_ urls: [URL]) {
+    private func connectionChanged(_ next: ServerStatus) {
+        status = next
+        if !next.connected { calls?.disconnected(); texts?.disconnected(); phoneBook?.disconnected(); disk?.eject() }
+        if next.connected && !wasConnected { editing?.reconnected() }
+        wasConnected = next.connected
+        statusChanged?()
+    }
+    /// From Calls and Contacts: a new message to this number.
+    func message(_ number: String) { texts?.compose(to: number); section = .messages }
+    func send(_ urls: [URL], toFolder folder: String? = nil) {
         guard status?.peer != nil else { error = "Pair a phone before sending files."; return }
         guard !urls.isEmpty else { return }
-        error = nil; server?.send(urls: urls)
+        error = nil
+        let first = outbox.isEmpty
+        outbox += urls.map { ($0, folder) }
+        // A timer, not a dispatch block: the question below must not hold up the rest of the app.
+        if first { Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.flush() } } }
+    }
+    private func flush() {
+        let batch = outbox; outbox = []
+        for folder in Set(batch.map(\.folder)) { deliver(batch.filter { $0.folder == folder }.map(\.url), folder) }
+    }
+    private func deliver(_ urls: [URL], _ folder: String?) {
+        guard let server else { return }
+        guard urls.contains(where: PhotoConvert.isPhoto) else { server.send(urls: urls, toFolder: folder); return }
+        guard let size = PhotoSize(rawValue: photoChoice) ?? askPhotoSize() else { return }
+        guard size != .original else { server.send(urls: urls, toFolder: folder); return }
+        let target = server.convertedFolder
+        Task {
+            let prepared = await Task.detached { () -> (urls: [URL], failed: Int) in
+                var failed = 0
+                let urls = urls.map { url in
+                    do { return try PhotoConvert.prepare(url, size: size, in: target) } catch { failed += 1; return url }
+                }
+                return (urls, failed)
+            }.value
+            if prepared.failed > 0 { error = "\(prepared.failed) photo(s) could not be converted and are sent as they are." }
+            server.send(urls: prepared.urls, toFolder: folder)
+        }
+    }
+    /// Nil when the user cancels the whole send.
+    private func askPhotoSize() -> PhotoSize? {
+        let alert = NSAlert()
+        alert.messageText = "How should the photos be sent?"
+        alert.informativeText = "Your originals on the Mac are not changed. You can set a fixed choice in Settings."
+        for size in PhotoSize.allCases { alert.addButton(withTitle: size.title) }
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        return PhotoSize.allCases.indices.contains(index) ? PhotoSize.allCases[index] : nil
     }
     func chooseFiles() {
         guard status?.peer != nil else { error = "Pair a phone before sending files."; return }

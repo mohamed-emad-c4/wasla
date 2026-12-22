@@ -69,6 +69,7 @@ var lists: [String] = [], gets: [String] = []
 var targeted: [(String, URL)] = []
 var photos = false
 var webdav = false
+var edit: String?
 var i = 1
 var valid = true
 while i < args.count {
@@ -81,6 +82,7 @@ while i < args.count {
     case "--downloads": downloads = value
     case "--send": sends.append(value)
     case "--list": lists.append(args[i + 1])
+    case "--edit": edit = args[i + 1]
     case "--get": gets.append(args[i + 1])
     case "--send-to":
         guard i + 2 < args.count else { valid = false; break }
@@ -111,6 +113,24 @@ do {
             if type == "status" { Task {
                 let url = try await disk.start()
                 try FileHandle.standardOutput.write(contentsOf: Data("WEBDAV \(url.absoluteString) \(disk.user) \(disk.password)\n".utf8))
+            } }
+        }
+    }
+    if let edit {
+        // Open a phone file, wait for a line on stdin, change the copy and save it back.
+        server.onFeatureMessage { type, _ in
+            if type == "status" { Task {
+                func say(_ line: String) { try? FileHandle.standardOutput.write(contentsOf: Data((line + "\n").utf8)) }
+                do {
+                    let store = EditStore(directory: directory)
+                    let item = try await store.open(edit, peer: "interop", from: server)
+                    say("OPENED " + store.file(item).path)
+                    _ = readLine()
+                    let handle = try FileHandle(forWritingTo: store.file(item))
+                    try handle.seekToEnd(); try handle.write(contentsOf: Data(" edited on the Mac".utf8)); try handle.close()
+                    say("SAVE \(try await store.save(item.id, to: server))")
+                    say("AGAIN \(try await store.save(item.id, to: server))")
+                } catch { say("EDIT FAILED \(error)") }
             } }
         }
     }

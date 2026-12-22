@@ -31,6 +31,11 @@ public final class Server: @unchecked Sendable {
     public var transfers: [Transfer] { files.transfers }
     public func send(urls: [URL], toFolder dir: String? = nil) { files.enqueue(urls, dir: dir) }
     public func clearFinishedTransfers() { files.clearFinished() }
+    /// Delivers the saved history now and after every change, on the file queue.
+    public func onHistory(_ handler: @escaping @Sendable ([TransferRecord]) -> Void) { files.onHistory(handler) }
+    public func clearHistory() { files.clearHistory() }
+    /// Where converted photo copies go until they are sent.
+    public var convertedFolder: URL { files.converted }
     private var browsing = BrowseState()
     let diskGate = DiskGate(4)
     private var diskPending: [String: (deadline: Date, done: @Sendable (Result<DiskAnswer, DiskError>) -> Void)] = [:]
@@ -53,9 +58,9 @@ public final class Server: @unchecked Sendable {
         self.sendBrowse(self.browsing.list(path, completion: completion), to: id)
     } }
     /// Completion runs on the internal serial server queue. Split requests complete once with their total count.
-    public func download(paths: [String], completion: @escaping @Sendable (Result<Int, BrowseError>) -> Void) { queue.async {
+    public func download(paths: [String], photo: PhotoSize = .original, completion: @escaping @Sendable (Result<Int, BrowseError>) -> Void) { queue.async {
         guard let id = self.active else { completion(.failure(.notConnected)); return }
-        for wire in self.browsing.download(paths, completion: completion) { self.sendBrowse(wire, to: id) }
+        for wire in self.browsing.download(paths, photo: photo, completion: completion) { self.sendBrowse(wire, to: id) }
     } }
     private func sendBrowse(_ wire: BrowseWire?, to id: UUID) {
         guard let wire, let data = try? JSONEncoder().encode(wire), let frame = try? Framing.wrap(data) else { return }

@@ -75,7 +75,8 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
         return try { browse!!.resolve(e.source) } catch (_: Exception) { throw TransferFailure("changed") }
     }
     fun cancelBrowse() = synchronized(lock) {
-        entries.values.filter { it.source != null || it.direction == "in" && it.offer.dir != null }.forEach { cancel(it.offer.id) }
+        // A folder on an offer means it came from, or goes to, the file browser.
+        entries.values.filter { it.source != null || it.offer.dir != null }.forEach { cancel(it.offer.id) }
     }
     fun enqueueBrowse(offer: FileOffer, path: String, failed: Boolean = false) = synchronized(lock) {
         check(alive)

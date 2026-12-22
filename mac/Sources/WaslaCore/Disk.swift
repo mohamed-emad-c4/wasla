@@ -31,6 +31,10 @@ struct DiskWire: Codable, Sendable {
     var length: Int64?
     var size: Int64?
     var reason: String?
+    /// For `fs_replace`: the new content's hash, the hash it was edited from, and where it ended up.
+    var sha256: String?
+    var base: String?
+    var conflict: Bool?
 }
 /// What a disk request ends with: `fs_ok` on the control connection, or a data connection the phone opened.
 enum DiskAnswer: @unchecked Sendable {
@@ -41,9 +45,9 @@ struct DiskChannel: @unchecked Sendable {
     let connection: NWConnection
     let close: @Sendable () -> Void
 
-    func receive(_ maximum: Int, minimum: Int = 1) async throws -> Data {
+    func receive(_ maximum: Int, minimum: Int = 1, within seconds: Double = 30) async throws -> Data {
         let timeout = DispatchWorkItem { close() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: timeout)
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: timeout)
         defer { timeout.cancel() }
         return try await withCheckedThrowingContinuation { done in
             connection.receive(minimumIncompleteLength: minimum, maximumLength: maximum) { data, _, _, error in
@@ -110,19 +114,33 @@ extension Server: DiskBackend {
         catch { await diskGate.leave(); throw error }
     }
     private func upload(_ path: String, from file: URL, size: Int64) async throws {
+        _ = try await push(DiskWire(type: "fs_write", req: "", path: path, size: size), from: file, size: size)
+    }
+    /// Sends a request that the phone answers by taking `size` bytes, and returns its verdict.
+    private func push(_ request: DiskWire, from file: URL, size: Int64) async throws -> DiskWire {
         let source = try FileHandle(forReadingFrom: file)
         defer { try? source.close() }
-        guard case let .data(channel, _) = try await disk(DiskWire(type: "fs_write", req: "", path: path, size: size)) else { throw DiskError("io") }
+        guard case let .data(channel, _) = try await disk(request) else { throw DiskError("io") }
         defer { channel.close() }
         var left = size
         while left > 0 {
             guard let chunk = try source.read(upToCount: Int(min(left, 262_144))), !chunk.isEmpty else { throw DiskError("io") }
             try await channel.send(chunk); left -= Int64(chunk.count)
         }
-        let header = try await channel.receive(4, minimum: 4)
+        // The phone checks the whole file before it answers, which takes a while for a large one.
+        let header = try await channel.receive(4, minimum: 4, within: 180)
         let count = try Framing.length(header)
         let answer = try JSONDecoder().decode(DiskWire.self, from: try await channel.receive(count, minimum: count))
         guard answer.type == "fs_ok" else { throw DiskError(answer.reason ?? "io") }
+        return answer
+    }
+    public func replace(_ path: String, from file: URL, size: Int64, sha256: String, base: String) async throws -> (path: String, conflict: Bool) {
+        await diskGate.enter()
+        do {
+            let answer = try await push(DiskWire(type: "fs_replace", req: "", path: path, size: size, sha256: sha256, base: base), from: file, size: size)
+            await diskGate.leave()
+            return (answer.path ?? path, answer.conflict == true)
+        } catch { await diskGate.leave(); throw error }
     }
     public func makeFolder(_ path: String) async throws { _ = try await disk(DiskWire(type: "fs_mkdir", req: "", path: path)) }
     public func delete(_ path: String) async throws { _ = try await disk(DiskWire(type: "fs_delete", req: "", path: path)) }

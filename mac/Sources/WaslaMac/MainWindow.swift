@@ -3,7 +3,7 @@ import AppKit
 import WaslaCore
 
 enum Section: String, CaseIterable, Identifiable {
-    case home = "Home", files = "Phone files", photos = "Photos", messages = "Messages", apps = "Phone apps", camera = "Camera", transfers = "Transfers", notifications = "Notifications", settings = "Settings"
+    case home = "Home", files = "Phone files", photos = "Photos", messages = "Messages", calls = "Calls", contacts = "Contacts", apps = "Phone apps", camera = "Camera", transfers = "Transfers", notifications = "Notifications", settings = "Settings"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -11,6 +11,8 @@ enum Section: String, CaseIterable, Identifiable {
         case .files: "folder"
         case .photos: "photo"
         case .messages: "message"
+        case .calls: "phone"
+        case .contacts: "person.crop.circle"
         case .apps: "square.grid.2x2"
         case .camera: "camera"
         case .transfers: "arrow.left.arrow.right"
@@ -32,6 +34,8 @@ struct MainWindow: View {
     @State private var request = UUID()
     @State private var confirmForget = false
     @State private var notice = ""
+    @State private var showHistory = false
+    @State private var confirmClearHistory = false
     let shortcuts = [("Download", "Download"), ("Camera", "DCIM/Camera"), ("Screenshots", "DCIM/Screenshots"), ("Documents", "Documents"), ("WhatsApp media", "Android/media/com.whatsapp/WhatsApp/Media"), ("All folders", "")]
     private var connected: Bool { model.status?.connected == true }
     var body: some View {
@@ -54,6 +58,9 @@ struct MainWindow: View {
         }
         .onChange(of: model.status?.connected) { _, connected in if connected == true && model.section == .files { refresh() }; if connected == true && model.section == .photos { model.gallery?.refresh() } }
         .onChange(of: model.section) { _, section in if section == .files { refresh() } }
+        .sheet(item: Binding(get: { model.editing?.editor }, set: { model.editing?.editor = $0 })) { edit in
+            if let editing = model.editing { EditorSheet(editing: editing, edit: edit) }
+        }
         // An upload that finishes while its folder is open should show up.
         .onChange(of: model.transfers.filter { $0.direction == .outgoing && $0.state == .done }.count) { old, new in
             if new > old && model.section == .files { refresh(keep: true) }
@@ -84,7 +91,11 @@ struct MainWindow: View {
         case .photos:
             if let gallery = model.gallery { GalleryView(gallery: gallery, connected: connected) }
         case .messages:
-            if let texts = model.texts { MessagesView(messages: texts, connected: connected) }
+            if let texts = model.texts { MessagesView(messages: texts, replies: model.replies, connected: connected) }
+        case .calls:
+            if let book = model.phoneBook { CallsView(book: book, connected: connected) { model.message($0) } }
+        case .contacts:
+            if let book = model.phoneBook { ContactsView(book: book, connected: connected) { model.message($0) } }
         case .apps:
             if let screen = model.screen { AppsView(mirror: screen, connected: connected) }
         case .camera:
@@ -172,9 +183,16 @@ struct MainWindow: View {
         let running = model.transfers.filter { $0.state == .active || $0.state == .queued }.count
         return VStack(alignment: .leading, spacing: 14) {
             PageHeader(symbol: "arrow.left.arrow.right", title: "Transfers", subtitle: running == 0 ? "Nothing in progress" : "\(running) in progress") {
-                Button("Clear finished", systemImage: "checkmark") { model.server?.clearFinishedTransfers() }.buttonStyle(.pill)
+                Picker("Show", selection: $showHistory) { Text("Now").tag(false); Text("History").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                if showHistory { Button("Clear history", systemImage: "trash") { confirmClearHistory = true }.buttonStyle(.pill).disabled(model.history.isEmpty)
+                    .confirmationDialog("Clear the transfer history? Files are not deleted.", isPresented: $confirmClearHistory) { Button("Clear history", role: .destructive) { model.server?.clearHistory() } } }
+                else { Button("Clear finished", systemImage: "checkmark") { model.server?.clearFinishedTransfers() }.buttonStyle(.pill) }
             }
-            if model.transfers.isEmpty { EmptyState(symbol: "tray", text: "No transfers yet.") }
+            if showHistory {
+                if model.history.isEmpty { EmptyState(symbol: "clock", text: "Nothing sent or received yet.") }
+                else { ScrollView { LazyVStack(spacing: 8) { ForEach(model.history) { HistoryRow(record: $0).card(padding: 10, radius: 14) } }.padding(2) } }
+            }
+            else if model.transfers.isEmpty { EmptyState(symbol: "tray", text: "No transfers yet.") }
             else { ScrollView { LazyVStack(spacing: 12) { ForEach(model.transfers) { TransferRow(transfer: $0, model: model).card(padding: 14) } }.padding(2) } }
         }
     }
@@ -202,7 +220,15 @@ struct MainWindow: View {
                         if remote.needsAccessibility { Note(text: "To change slides, allow Wasla in System Settings, Privacy & Security, Accessibility.", symbol: "exclamationmark.triangle") }
                     }
                     SettingText(title: "Save received files to", subtitle: "Downloads")
+                    HStack {
+                        SettingText(title: "Photos sent to the phone", subtitle: "Originals on the Mac are never changed")
+                        Picker("Photos sent to the phone", selection: $model.photoChoice) {
+                            Text("Ask every time").tag("ask")
+                            ForEach(PhotoSize.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+                        }.labelsHidden().fixedSize()
+                    }
                 }.card(padding: 18)
+                RepliesSettings(replies: model.replies)
                 HStack(spacing: 12) {
                     IconTile(symbol: "iphone")
                     SettingText(title: model.status?.peer ?? "Phone", subtitle: "Paired")
@@ -220,6 +246,8 @@ struct MainWindow: View {
             PageHeader(symbol: "folder", title: "Phone files", subtitle: (["Internal storage"] + path.split(separator: "/").map(String.init)).joined(separator: " › ")) {
                 Button { refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.pill).help("Refresh").accessibilityLabel("Refresh")
                 Button("Upload to phone…", systemImage: "square.and.arrow.up") { chooseUpload() }.buttonStyle(.pill)
+                Button("Edit", systemImage: "pencil") { if let name = selection.first { model.editing?.open(join(name)) } }.buttonStyle(.pill)
+                    .disabled(!connected || !editable(selection) || model.editing?.opening == true)
                 Button("Download", systemImage: "square.and.arrow.down") { download(selection) }.buttonStyle(.primaryPill).disabled(selection.isEmpty)
             }
             // Wraps onto more rows instead of cutting the names in a narrow window.
@@ -238,6 +266,10 @@ struct MainWindow: View {
                 }
             }.buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent).lineLimit(1)
             SearchField(prompt: "Search this folder", text: $search)
+            if let editing = model.editing {
+                EditsCard(editing: editing)
+                if !editing.note.isEmpty { Note(text: editing.note) }
+            }
             if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }
             else if loading { ProgressView("Loading files…") }
             else if !message.isEmpty { Note(text: message, symbol: "exclamationmark.triangle") }
@@ -263,6 +295,7 @@ struct MainWindow: View {
                 // The list's own double-click action keeps single-click selection working.
                 .contextMenu(forSelectionType: String.self) { names in
                     Button("Download") { download(names) }.disabled(names.isEmpty)
+                    Button("Edit") { if let name = names.first { model.editing?.open(join(name)) } }.disabled(!editable(names))
                 } primaryAction: { names in
                     if let name = names.first, names.count == 1, entries.first(where: { $0.name == name })?.isDirectory == true { navigate(join(name)) }
                 }
@@ -279,6 +312,7 @@ struct MainWindow: View {
         default: "doc"
         }
     }
+    private func editable(_ names: Set<String>) -> Bool { names.count == 1 && entries.first { $0.name == names.first }?.isDirectory == false }
     func join(_ name: String) -> String { path.isEmpty ? name : path + "/" + name }
     func navigate(_ next: String) { path = next; selection.removeAll(); search = ""; notice = ""; refresh() }
     func refresh(keep: Bool = false) {
@@ -304,7 +338,7 @@ struct MainWindow: View {
         let files = urls.filter { !$0.hasDirectoryPath && ((try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true) }
         notice = files.count < urls.count ? "Folders can't be uploaded yet. Choose files." : ""
         guard !files.isEmpty else { return }
-        if let folder { model.server?.send(urls: files, toFolder: folder) } else { model.send(files) }
+        model.send(files, toFolder: folder)
     }
     func errorText(_ error: BrowseError) -> String {
         switch error { case .not_allowed: return "Allow file access in Wasla on your phone."
@@ -315,6 +349,27 @@ struct MainWindow: View {
         case .invalid_path: return "This folder path is not valid."
         case .too_many: return "Too many files were selected. Select fewer files."
         case .io: return "Could not access files on your phone." }
+    }
+}
+struct HistoryRow: View {
+    let record: TransferRecord
+    private var detail: String {
+        let result = record.outcome == "done" ? (record.direction == .incoming ? "Received" : "Sent")
+            : record.outcome == "cancelled" ? "Cancelled" : "Failed"
+        return [result, ByteCountFormatter.string(fromByteCount: record.size, countStyle: .file), record.date.formatted(date: .abbreviated, time: .shortened)].joined(separator: " · ")
+    }
+    var body: some View {
+        HStack(spacing: 10) {
+            IconTile(symbol: record.direction == .incoming ? "arrow.down" : "arrow.up", size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(record.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Text(detail).font(.system(size: 12)).foregroundStyle(record.outcome == "failed" ? Theme.danger : Theme.mute)
+            }
+            Spacer(minLength: 0)
+            if record.direction == .incoming, let path = record.path, FileManager.default.fileExists(atPath: path) {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }.buttonStyle(.pill)
+            }
+        }
     }
 }
 struct NotificationRow: View {
@@ -338,6 +393,7 @@ struct NotificationRow: View {
             }
             if notification.canReply {
                 HStack(spacing: 10) {
+                    ReplyMenu(replies: model.replies) { reply = $0 }
                     TextField("Reply", text: $reply).textFieldStyle(.plain).padding(.horizontal, 14).frame(height: 32).background(Theme.chip, in: Capsule())
                     Button("Send", systemImage: "paperplane.fill") { model.server?.replyNotification(notification.key, text: reply); reply = "" }.buttonStyle(.primaryPill).disabled(reply.isEmpty)
                 }

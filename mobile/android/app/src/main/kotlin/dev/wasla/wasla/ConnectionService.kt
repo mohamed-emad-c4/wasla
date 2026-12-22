@@ -80,6 +80,8 @@ class ConnectionService : Service(), SessionHost {
         features.add(AutoPhotosFeature(this))
         features.add(CallsFeature(this))
         features.add(SmsFeature(this))
+        features.add(PhoneBookFeature(this))
+        features.add(ScheduleFeature(this))
         features.add(AppIconsFeature(this))
         features.add(PhoneStatus(this))
         features.add(FindPhone(this))
@@ -148,9 +150,12 @@ class ConnectionService : Service(), SessionHost {
                 else {
                     val paths = message.getJSONArray("paths")
                     val sources = browse.expand((0 until paths.length()).map { paths.getString(it) })
+                    val photo = message.optString("photo").takeIf { it == "jpeg" || it == "small" }
                     // Answer now: hashing large files takes longer than the Mac waits.
                     send(Messages.message("fs_queued").put("req", req).put("count", sources.size))
-                    sources.forEach { source -> hashCommands.execute { queueBrowsed(peer, browse, source) } }
+                    sources.forEach { source -> hashCommands.execute {
+                        if (photo == null || !PhotoConvert.isPhoto(source.path) || !queueConverted(peer, browse, source, photo)) queueBrowsed(peer, browse, source)
+                    } }
                 }
             } catch (e: Exception) {
                 send(Messages.message("fs_error").put("req", req).put("reason", if (e is BrowseFailure) e.reason else "io"))
@@ -167,6 +172,20 @@ class ConnectionService : Service(), SessionHost {
                 tls.connect(pairing.last ?: Address(pairing.hosts.first(), pairing.port), pairing.fingerprint) { }
             }, ::send)
         }
+    }
+    /** A converted copy goes as an ordinary staged file. False when it cannot be made; the original goes instead. */
+    private fun queueConverted(peer: String, browse: Browse, source: Browse.Source, size: String): Boolean {
+        if (saved()?.id != peer || FileAccess(this).reason() != null) return false
+        val id = java.util.UUID.randomUUID().toString()
+        val out = storage.root.resolve("$id.out")
+        return try {
+            PhotoConvert.convert(browse.resolve(source.path), out, size)
+            val offer = FileOffer(id, PhotoConvert.jpegName(source.path.substringAfterLast('/')), out.length(), FileOffer.hash(out), source.dir)
+            if (saved()?.id != peer) throw IllegalStateException()
+            transfers.enqueue(offer)
+            true
+        } catch (_: Exception) { out.delete(); false }
+        catch (_: OutOfMemoryError) { out.delete(); false }
     }
     private fun queueBrowsed(peer: String, browse: Browse, source: Browse.Source) {
         if (saved()?.id != peer || FileAccess(this).reason() != null) return
@@ -298,8 +317,10 @@ class ConnectionService : Service(), SessionHost {
 
 class RestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED) && PairingStore(context).read() != null) {
-            ConnectionService.start(context)
-        }
+        if (intent.action !in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)) return
+        // A reboot clears alarms. Scheduled messages do not depend on being paired or connected.
+        val result = goAsync()
+        ScheduledSms.run(context) { result.finish() }
+        if (PairingStore(context).read() != null) ConnectionService.start(context)
     }
 }

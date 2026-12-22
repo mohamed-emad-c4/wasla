@@ -17,6 +17,19 @@ public struct Transfer: Identifiable, Sendable, Equatable {
     public var finalPath: URL?
 }
 
+/// One finished transfer, kept after the list is cleared and the app is closed (F38).
+public struct TransferRecord: Codable, Identifiable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let direction: TransferDirection
+    public let size: Int64
+    public let date: Date
+    /// done, failed or cancelled.
+    public let outcome: String
+    public let reason: String?
+    public let path: String?
+}
+
 public enum FileNames {
     public static func sanitize(_ name: String) -> String {
         var s = name.replacingOccurrences(of: "\\", with: "/").components(separatedBy: "/").last ?? ""
@@ -62,6 +75,13 @@ final class FileTransfers: @unchecked Sendable {
     private var pendingPublish = false
     private var lastCleanup = Date()
     private let chunk = 64 * 1024
+    private var history: [TransferRecord] = []
+    private let historyFile: URL
+    private var historyHandler: (@Sendable ([TransferRecord]) -> Void)?
+    /// Converted photo copies, each in its own folder, deleted once their transfer is over.
+    let converted: URL
+    private var temporary: [String: URL] = [:]
+    private struct Queued: Codable { let id, path, name: String; let dir: String?; let size: Int64?; let sha256: String? }
     private struct Changed: Error {}
     private struct Stamp: Equatable {
         let device: Int32, inode: UInt64, size: Int64, seconds: Int, nanos: Int
@@ -88,8 +108,57 @@ final class FileTransfers: @unchecked Sendable {
         self.downloads = downloads; self.update = update; self.control = control
         try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if let data = try? Data(contentsOf: self.directory.appendingPathComponent("receipts.json")), let saved = try? JSONDecoder().decode([String: Receipt].self, from: data) { receipts = saved }
+        historyFile = directory.appendingPathComponent("history.json")
+        if let data = try? Data(contentsOf: historyFile), let saved = try? JSONDecoder().decode([TransferRecord].self, from: data) { history = saved }
+        converted = directory.appendingPathComponent("converted", isDirectory: true)
+        restoreQueue()
         try cleanup()
+        queue.async { if !self.entries.isEmpty { self.publish() } }
     }
+    /// What was still waiting to go to the phone when the app last closed (F37).
+    private func restoreQueue() {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent("queue.json")), let saved = try? JSONDecoder().decode([Queued].self, from: data) else { return }
+        for item in saved where validID(item.id) {
+            let url = URL(fileURLWithPath: item.path)
+            entries.append(Transfer(id: item.id, name: item.name, direction: .outgoing, total: item.size ?? 0, done: 0, state: .queued))
+            sources[item.id] = url; folders[item.id] = item.dir; rememberTemporary(item.id, url)
+            if let size = item.size, let sha = item.sha256 { offers[item.id] = Message("file_offer", name: item.name, id: item.id, size: size, sha256: sha, dir: item.dir) }
+        }
+    }
+    private func saveQueue() {
+        let waiting = entries.filter { $0.direction == .outgoing && ($0.state == .queued || $0.state == .active) }.compactMap { item in
+            sources[item.id].map { Queued(id: item.id, path: $0.path, name: item.name, dir: folders[item.id], size: offers[item.id]?.size, sha256: offers[item.id]?.sha256) }
+        }
+        let url = directory.appendingPathComponent("queue.json")
+        if waiting.isEmpty { try? FileManager.default.removeItem(at: url); return }
+        guard let data = try? JSONEncoder().encode(waiting), (try? data.write(to: url, options: .atomic)) != nil else { return }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+    private func rememberTemporary(_ id: String, _ url: URL) {
+        let folder = url.deletingLastPathComponent().standardizedFileURL
+        if folder.deletingLastPathComponent().path == converted.standardizedFileURL.path { temporary[id] = folder }
+    }
+    private func record(_ item: Transfer) {
+        let outcome: String; var reason: String?
+        switch item.state {
+        case .done: outcome = "done"
+        case .cancelled: outcome = "cancelled"
+        case .failed(let why): outcome = "failed"; reason = why
+        default: return
+        }
+        history.removeAll { $0.id == item.id }
+        history.insert(TransferRecord(id: item.id, name: item.name, direction: item.direction, size: item.total, date: Date(), outcome: outcome, reason: reason, path: item.finalPath?.path), at: 0)
+        if history.count > 1000 { history.removeLast(history.count - 1000) }
+        saveHistory()
+    }
+    private func saveHistory() {
+        if let data = try? JSONEncoder().encode(history), (try? data.write(to: historyFile, options: .atomic)) != nil {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: historyFile.path)
+        }
+        historyHandler?(history)
+    }
+    func onHistory(_ handler: @escaping @Sendable ([TransferRecord]) -> Void) { queue.async { self.historyHandler = handler; handler(self.history) } }
+    func clearHistory() { queue.async { self.history = []; self.saveHistory() } }
     private func cleanup() throws {
         lastCleanup = Date()
         // Stale partials and their manifests are private and safe to remove together.
@@ -107,7 +176,13 @@ final class FileTransfers: @unchecked Sendable {
         lastPublish = Date(); let value = entries
         lock.withLock { snapshot = value }; update(value)
     }
-    private func state(_ id: String, _ value: TransferState) { if let i = index(id) { entries[i].state = value }; publish() }
+    private func state(_ id: String, _ value: TransferState) {
+        if let i = index(id) {
+            entries[i].state = value; record(entries[i])
+            if [.done, .cancelled].contains(value) || { if case .failed = value { true } else { false } }(), let folder = temporary.removeValue(forKey: id) { try? FileManager.default.removeItem(at: folder) }
+        }
+        saveQueue(); publish()
+    }
     private func progress(_ id: String, _ done: Int64) { if let i = index(id) { entries[i].done = done }; publish(force: false) }
     func clearFinished() { queue.async { self.entries.removeAll { switch $0.state { case .done, .failed, .cancelled: return true; default: return false } }; self.publish() } }
     func connection(_ value: Bool) { queue.async { self.connected = value
@@ -119,9 +194,9 @@ final class FileTransfers: @unchecked Sendable {
             self.entries.append(Transfer(id: id, name: FileNames.sanitize(url.lastPathComponent), direction: .outgoing, total: 0, done: 0, state: .queued))
             if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                 self.entries[self.entries.count - 1].state = .failed(reason: "Directories are not supported")
-            } else { self.sources[id] = url }
+            } else { self.sources[id] = url; self.rememberTemporary(id, url) }
         }
-        self.publish(); self.offerNext()
+        self.saveQueue(); self.publish(); self.offerNext()
     } }
     private func hash(_ url: URL) throws -> (Int64, String) {
         let f = try FileHandle(forReadingFrom: url); defer { try? f.close() }
@@ -147,7 +222,7 @@ final class FileTransfers: @unchecked Sendable {
             let offer = Message("file_offer", name: item.name, id: item.id, size: size, sha256: sha, dir: folders[item.id])
             offers[item.id] = offer
             if let i = index(item.id) { entries[i].total = size; entries[i].state = .active }
-            publish(); control(offer)
+            saveQueue(); publish(); control(offer)
         } catch is Changed { fail(item.id, "changed") }
         catch { fail(item.id, FileManager.default.fileExists(atPath: url.path) ? "io" : "not_found") }
     }
@@ -200,8 +275,10 @@ final class FileTransfers: @unchecked Sendable {
             }
             close(); return
         }
-        guard self.sessions.count < 4, self.sessions[id] == nil else { self.reply(Message("file_error", id: id, reason: "busy"), connection, close: close); return }
         let direction: TransferDirection = message.type == "file_offer" ? .incoming : .outgoing
+        // The phone asking again for the same file means its earlier connection is dead, even if this side has not noticed yet.
+        if self.sessions[id] != nil, let i = self.index(id), self.entries[i].direction == direction { self.finishSession(id) }
+        guard self.sessions.count < 4, self.sessions[id] == nil else { self.reply(Message("file_error", id: id, reason: "busy"), connection, close: close); return }
         if let i = self.index(id), self.entries[i].direction != direction {
             self.reply(Message("file_error", id: id, reason: "busy"), connection, close: close); return
         }

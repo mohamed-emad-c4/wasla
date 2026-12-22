@@ -14,6 +14,8 @@ import WaslaCore
     private(set) var open: Int64?
     var number = ""
     var draft = ""
+    private(set) var scheduled = ScheduledList()
+    @ObservationIgnored private var scheduleRequest = ""
     @ObservationIgnored private var threadsRequest = ""
     @ObservationIgnored private var messagesRequest = ""
     @ObservationIgnored private var sendRequest = ""
@@ -28,9 +30,10 @@ import WaslaCore
             else if type == "sms_messages", let wire = try? decoder.decode(SmsMessagesWire.self, from: data) { Task { @MainActor in self?.receive(wire) } }
             else if type == "sms_result", let wire = try? decoder.decode(SmsResultWire.self, from: data) { Task { @MainActor in self?.receive(wire) } }
             else if type == "sms_changed" { Task { @MainActor in self?.changed() } }
+            else if type == "sched_state", let wire = try? decoder.decode(ScheduledWire.self, from: data) { Task { @MainActor in self?.receive(wire) } }
         }
     }
-    func refresh() { note = ""; loadThreads(older: false) }
+    func refresh() { note = ""; loadThreads(older: false); server.sendFeature(PhoneRequest("sched_list")) }
     func loadThreads(older: Bool) {
         olderThreads = older; loading = true
         let request = SmsRequest(type: "sms_threads", before: older ? threads.last?.time : nil)
@@ -44,7 +47,30 @@ import WaslaCore
         open = thread.thread; number = thread.address; draft = ""; note = ""; messages = []; moreMessages = false
         loadMessages(older: false)
     }
-    func compose() { open = 0; number = ""; draft = ""; note = ""; messages = []; moreMessages = false; messagesRequest = "" }
+    func compose(to: String = "") { open = 0; number = to; draft = ""; note = ""; messages = []; moreMessages = false; messagesRequest = "" }
+    /// The phone keeps the message and sends it at `date`, whether or not the Mac is around.
+    func schedule(at date: Date) {
+        guard SmsText.canSend(to: number, text: draft) else { return }
+        let name = threads.first { $0.thread == open }?.name ?? ""
+        let request = PhoneRequest("sched_add", id: UUID().uuidString.lowercased(), to: number, name: name, text: draft, at: Int64(date.timeIntervalSince1970 * 1000))
+        scheduleRequest = request.req; note = "Scheduling…"; server.sendFeature(request)
+        Task {
+            try? await Task.sleep(for: .seconds(15))
+            if scheduleRequest == request.req { scheduleRequest = ""; note = "The phone did not confirm. Look at the scheduled list before scheduling it again." }
+        }
+    }
+    func cancelScheduled(_ id: String) { server.sendFeature(PhoneRequest("sched_cancel", id: id)) }
+    /// Only for a message that missed its time.
+    func sendScheduledNow(_ id: String) { server.sendFeature(PhoneRequest("sched_send_now", id: id)) }
+    private func receive(_ wire: ScheduledWire) {
+        scheduled.receive(wire)
+        guard let req = wire.req, req == scheduleRequest else { return }
+        scheduleRequest = ""
+        if let error = wire.error {
+            note = ["not_allowed": "Open Wasla on your phone and allow Messages.", "bad_time": "Choose a time at least a minute from now.",
+                    "too_many": "There are already 50 scheduled messages.", "invalid": "Check the number and the text."][error] ?? "The phone could not schedule the message."
+        } else { draft = ""; note = "Scheduled. Your phone will send it." }
+    }
     func loadMessages(older: Bool) {
         guard let open, open != 0 else { return }
         olderMessages = older
@@ -64,7 +90,7 @@ import WaslaCore
     }
     func disconnected() {
         if sending { note = "Connection lost. Check on the phone before sending again." }
-        sending = false; loading = false
+        sending = false; loading = false; scheduleRequest = ""; scheduled.disconnected()
     }
     private func changed() {
         guard !threads.isEmpty else { return }
@@ -101,7 +127,11 @@ import WaslaCore
 
 struct MessagesView: View {
     @Bindable var messages: TextMessages
+    let replies: Replies
     let connected: Bool
+    @State private var later = false
+    @State private var when = Date()
+    @State private var sendingNow: ScheduledSms?
     private func date(_ time: Int64) -> String { Date(timeIntervalSince1970: Double(time) / 1000).formatted(date: .abbreviated, time: .shortened) }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -111,6 +141,7 @@ struct MessagesView: View {
                 Button("New message", systemImage: "square.and.pencil") { messages.compose() }.buttonStyle(.primaryPill)
             }
             if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }
+            if !messages.scheduled.items.isEmpty { scheduledCard }
             HStack(spacing: 14) {
                 ScrollView {
                     LazyVStack(spacing: 2) {
@@ -143,6 +174,39 @@ struct MessagesView: View {
             .background(messages.open == thread.id ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }.buttonStyle(.plain)
     }
+    private var scheduledCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            CardTitle("Scheduled")
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(messages.scheduled.items) { item in
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("\(item.name.isEmpty ? item.to : item.name): \(item.text)").font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                                Text("\(date(item.at)) · \(Self.state(item))").font(.system(size: 11.5))
+                                    .foregroundStyle(item.state == "missed" || item.state == "failed" ? Theme.danger : Theme.mute).lineLimit(2)
+                            }
+                            Spacer(minLength: 0)
+                            if item.state == "missed" { Button("Send now") { sendingNow = item }.buttonStyle(.pill) }
+                            if item.state != "sending" { Button(item.state == "pending" || item.state == "missed" ? "Cancel" : "Remove") { messages.cancelScheduled(item.id) }.buttonStyle(.pill) }
+                        }.disabled(!connected)
+                    }
+                }
+            }.frame(height: min(CGFloat(messages.scheduled.items.count) * 40, 140))
+        }.card(padding: 12)
+        .confirmationDialog("Send this message now?", isPresented: Binding(get: { sendingNow != nil }, set: { if !$0 { sendingNow = nil } })) {
+            Button("Send") { if let item = sendingNow { messages.sendScheduledNow(item.id) }; sendingNow = nil }
+        } message: { Text("To \(sendingNow?.to ?? "")\n\(sendingNow?.text ?? "")") }
+    }
+    private static func state(_ item: ScheduledSms) -> String {
+        switch item.state {
+        case "pending": "Waiting"
+        case "sending": "Sending…"
+        case "sent": "Sent"
+        case "missed": "Missed its time. Not sent"
+        default: item.reason == "unconfirmed" ? "No confirmation. Check the phone before sending again" : "Not sent"
+        }
+    }
     @ViewBuilder var conversation: some View {
         if messages.open == nil {
             VStack(spacing: 10) {
@@ -169,8 +233,20 @@ struct MessagesView: View {
                     }
                 }.defaultScrollAnchor(.bottom).frame(maxHeight: .infinity)
                 HStack(spacing: 10) {
+                    ReplyMenu(replies: replies) { messages.draft = $0 }
                     TextField("Message", text: $messages.draft, axis: .vertical).textFieldStyle(.plain).lineLimit(1...4)
                         .padding(.horizontal, 14).padding(.vertical, 9).background(Theme.chip, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    Button { when = Date().addingTimeInterval(3600); later = true } label: { Image(systemName: "clock") }
+                        .buttonStyle(.pill).help("Send later").accessibilityLabel("Send later").disabled(!connected || !messages.canSend)
+                        .popover(isPresented: $later, arrowEdge: .top) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Send later").font(.system(size: 13.5, weight: .bold))
+                                DatePicker("Time", selection: $when, in: Date().addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute])
+                                Text("Your phone sends it, so it must be on and have signal then. Normal message charges apply.")
+                                    .font(.system(size: 11.5)).foregroundStyle(Theme.mute).fixedSize(horizontal: false, vertical: true)
+                                Button("Schedule to \(messages.number)") { messages.schedule(at: when); later = false }.buttonStyle(.primaryPill)
+                            }.padding(14).frame(width: 300)
+                        }
                     Button("Send", systemImage: "paperplane.fill") { messages.send() }.buttonStyle(.primaryPill).disabled(!connected || !messages.canSend)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
