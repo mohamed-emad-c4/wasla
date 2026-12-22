@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'theme.dart';
 
 abstract class FeaturesBridge {
   Future<Map<String, dynamic>> status();
@@ -59,54 +60,63 @@ class _FeatureCardsState extends State<FeatureCards> with WidgetsBindingObserver
       _error(error);
     }
   }
-  Widget _card(String title, List<Widget> children) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [Text(title, style: Theme.of(context).textTheme.titleMedium), ...children],
-      ),
+  Widget _card(IconData icon, List<Color> colors, String title, String text, [List<Widget> children = const []]) => GlassCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CardHeader(icon: icon, title: title, subtitle: text, colors: colors),
+        if (children.isNotEmpty) const SizedBox(height: 14),
+        ...children,
+      ],
     ),
   );
-  Widget _remoteButton(IconData icon, String action, String label) =>
-      IconButton.filledTonal(onPressed: () => _run('remote', action), icon: Icon(icon), tooltip: label);
+  Widget _remoteButton(IconData icon, String action, String label, {bool main = false}) {
+    final p = Palette.of(context);
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: main ? Colors.transparent : p.edge));
+    return Expanded(child: DecoratedBox(
+      decoration: ShapeDecoration(color: main ? null : p.chip, gradient: main ? brandFill : null, shape: shape),
+      child: IconButton(onPressed: () => _run('remote', action), icon: Icon(icon), color: main ? Colors.white : p.ink, tooltip: label, style: IconButton.styleFrom(minimumSize: const Size(48, 52), shape: shape)),
+    ));
+  }
   List<Widget> _home() => [
-    _card('Scan to Mac', [
-      const Text('Photograph a paper and it arrives in Downloads on your Mac as a PDF.'),
-      FilledButton.tonalIcon(onPressed: () => _run('scan'), icon: const Icon(Icons.document_scanner_outlined), label: const Text('Scan document')),
+    _card(Icons.document_scanner_outlined, const [brandStart, brandEnd], 'Scan to Mac', 'Photograph a paper and it arrives in Downloads on your Mac as a PDF.', [
+      PrimaryButton(onPressed: () => _run('scan'), icon: Icons.document_scanner_outlined, label: 'Scan document'),
     ]),
-    _card('Clipboard', [
-      const Text('What you copy on the Mac arrives here by itself. To send yours, tap below or use the Quick Settings tile.'),
-      Wrap(spacing: 8, children: [
-        FilledButton.tonal(onPressed: () => _run('sendClipboard'), child: const Text('Send clipboard to Mac')),
-        if (_status['tileRequest'] == true) TextButton(onPressed: () => _run('addClipboardTile'), child: const Text('Add tile')),
-      ]),
+    _card(Icons.content_paste, const [Color(0xFF00695F), Color(0xFF0B9A8A)], 'Clipboard', 'What you copy on the Mac arrives here by itself. To send yours, tap below or use the Quick Settings tile.', [
+      ChipButton(onPressed: () => _run('sendClipboard'), icon: Icons.send_outlined, label: 'Send clipboard to Mac'),
+      if (_status['tileRequest'] == true) TextButton(onPressed: () => _run('addClipboardTile'), child: const Text('Add tile')),
     ]),
-    _card('Mac remote', [
-      const Text('Volume and presentation slides on your Mac.'),
-      Wrap(spacing: 8, runSpacing: 8, children: [
+    _card(Icons.desktop_mac_outlined, const [Color(0xFF4A4FC4), Color(0xFF7C7FF0)], 'Mac remote', 'Volume and presentation slides on your Mac.', [
+      Row(spacing: 10, children: [
         _remoteButton(Icons.volume_down, 'volume_down', 'Mac volume down'),
         _remoteButton(Icons.volume_off, 'mute', 'Mute Mac'),
         _remoteButton(Icons.volume_up, 'volume_up', 'Mac volume up'),
-        _remoteButton(Icons.chevron_left, 'previous', 'Previous slide'),
-        _remoteButton(Icons.play_arrow, 'play_pause', 'Space bar'),
-        _remoteButton(Icons.chevron_right, 'next', 'Next slide'),
+      ]),
+      const SizedBox(height: 10),
+      Row(spacing: 10, children: [
+        _remoteButton(Icons.skip_previous, 'previous', 'Previous slide'),
+        _remoteButton(Icons.play_arrow, 'play_pause', 'Space bar', main: true),
+        _remoteButton(Icons.skip_next, 'next', 'Next slide'),
       ]),
     ]),
     if (_status['callsAllowed'] == false)
-      _card('Calls on your Mac', [
-        const Text('See who is calling, and reject or silence the call from the Mac.'),
-        TextButton(onPressed: () => _run('allowCalls'), child: const Text('Allow')),
+      _card(Icons.call_outlined, const [Color(0xFF08704A), Color(0xFF1F9D6B)], 'Calls on your Mac', 'See who is calling, and reject or silence the call from the Mac.', [
+        ChipButton(onPressed: () => _run('allowCalls'), icon: Icons.check, label: 'Allow'),
       ]),
     if (_status['smsAllowed'] == false)
-      _card('Messages on your Mac', [
-        const Text('Read your SMS on the Mac and send from it.'),
-        TextButton(onPressed: () => _run('allowSms'), child: const Text('Allow')),
+      _card(Icons.chat_bubble_outline, const [Color(0xFFA2477A), Color(0xFFD9699F)], 'Messages on your Mac', 'Read your SMS on the Mac and send from it.', [
+        ChipButton(onPressed: () => _run('allowSms'), icon: Icons.check, label: 'Allow'),
       ]),
   ];
+  Widget _allowed(IconData icon, String title) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: CardHeader(icon: icon, title: title, subtitle: 'Allowed', trailing: Icon(Icons.check, color: Palette.of(context).ok)),
+  );
   List<Widget> _settings() => [
-    Card(
+    GlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
       child: SwitchListTile(
+        secondary: const IconTile(Icons.photo_outlined),
         title: const Text('Send new photos to Mac'),
         subtitle: Text(_status['filesAllowed'] == true
             ? 'New camera photos are saved in Downloads/Wasla Photos'
@@ -115,6 +125,11 @@ class _FeatureCardsState extends State<FeatureCards> with WidgetsBindingObserver
         onChanged: _status['filesAllowed'] == true ? (value) => _run('setAutoPhotos', value) : null,
       ),
     ),
+    if (_status['callsAllowed'] == true || _status['smsAllowed'] == true)
+      GlassCard(child: Column(spacing: 12, children: [
+        if (_status['callsAllowed'] == true) _allowed(Icons.call_outlined, 'Calls on your Mac'),
+        if (_status['smsAllowed'] == true) _allowed(Icons.chat_bubble_outline, 'Messages on your Mac'),
+      ])),
   ];
   @override
   Widget build(BuildContext context) => Column(

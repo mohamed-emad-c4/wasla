@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'theme.dart';
 
 class NotificationApp {
   const NotificationApp(this.pkg, this.name, this.enabled);
@@ -71,24 +72,25 @@ class _NotificationsCardState extends State<NotificationsCard> with WidgetsBindi
   Widget build(BuildContext context) {
     final access = _access;
     if (access == null || (widget.setupOnly && access)) return const SizedBox.shrink();
-    return Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Notifications on your Mac', style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 8),
+    return GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const CardHeader(icon: Icons.notifications_none, title: 'Notifications on your Mac'),
+      const SizedBox(height: 12),
       Text(access
           ? 'Your phone’s notifications appear on your Mac.'
-          : 'Allow Wasla to read notifications so they can appear on your Mac.'),
+          : 'Allow Wasla to read notifications so they can appear on your Mac.', style: TextStyle(color: Palette.of(context).mute, height: 1.4)),
       const SizedBox(height: 12),
       if (access)
-        FilledButton(
+        ChipButton(
           onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => NotificationAppsScreen(bridge: widget.bridge))),
-          child: const Text('Choose apps'),
+          icon: Icons.tune,
+          label: 'Choose apps',
         )
       else ...[
-        FilledButton(onPressed: () => _run(widget.bridge.openAccess), child: const Text('Allow notification access')),
+        PrimaryButton(onPressed: () => _run(widget.bridge.openAccess), label: 'Allow notification access'),
         const SizedBox(height: 12),
-        const Text('If Android blocks it: open Wasla’s App info, tap the menu, choose “Allow restricted settings”, then try again.'),
+        Text('If Android blocks it: open Wasla’s App info, tap the menu, choose “Allow restricted settings”, then try again.', style: TextStyle(fontSize: 12.5, color: Palette.of(context).mute, height: 1.4)),
       ],
-    ])));
+    ]));
   }
 }
 
@@ -113,23 +115,51 @@ class _NotificationAppsScreenState extends State<NotificationAppsScreen> {
   @override
   Widget build(BuildContext context) {
     final apps = _apps;
+    final p = Palette.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Apps')),
-      body: SafeArea(child: apps == null
-          ? const Center(child: CircularProgressIndicator())
-          : apps.isEmpty
-              ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Apps appear here after they send their first notification.', textAlign: TextAlign.center)))
-              : ListView(children: [
-                  for (final app in apps)
-                    SwitchListTile(
-                      title: Text(app.name),
-                      value: app.enabled,
-                      onChanged: (enabled) async {
-                        await widget.bridge.setApp(app.pkg, enabled);
-                        await _load();
-                      },
-                    ),
-                ])),
+      body: Backdrop(child: Column(children: [
+        AppBar(title: const Text('Apps')),
+        Expanded(child: SafeArea(top: false, child: apps == null
+            ? const Center(child: CircularProgressIndicator())
+            : apps.isEmpty
+                ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.notifications_none, size: 56, color: p.mute),
+                    const SizedBox(height: 12),
+                    Text('Apps appear here after they send their first notification.', textAlign: TextAlign.center, style: TextStyle(color: p.mute, height: 1.5)),
+                  ])))
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+                    itemCount: apps.length + 1,
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 14), child: Text('Which notifications reach your Mac', style: TextStyle(color: p.mute, fontWeight: FontWeight.w600)));
+                      }
+                      final app = apps[index - 1];
+                      return GlassCard(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: SwitchListTile(
+                        secondary: _Initial(app.name),
+                        title: Text(app.name),
+                        value: app.enabled,
+                        onChanged: (enabled) async {
+                          await widget.bridge.setApp(app.pkg, enabled);
+                          await _load();
+                        },
+                      ));
+                    },
+                  ))),
+      ])),
     );
   }
+}
+
+/// The app's first letter on its own colour; the phone list has no icons to show.
+class _Initial extends StatelessWidget {
+  const _Initial(this.name);
+  final String name;
+  static const _colors = [Color(0xFF178A4C), Color(0xFFA2477A), Color(0xFF0A6FD0), Color(0xFFC2412D), Color(0xFF15705F), Color(0xFF8C4A3B), Color(0xFF4A4FC4), Color(0xFF77661D)];
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(child: Container(
+    width: 40, height: 40, alignment: Alignment.center,
+    decoration: BoxDecoration(color: _colors[name.runes.fold(0, (a, b) => a + b) % _colors.length], borderRadius: BorderRadius.circular(12)),
+    child: Text(name.isEmpty ? '' : String.fromCharCode(name.runes.first).toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+  ));
 }
