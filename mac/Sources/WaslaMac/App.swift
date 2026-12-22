@@ -3,18 +3,37 @@ import AppKit
 import CoreImage.CIFilterBuiltins
 import ServiceManagement
 import WaslaCore
+
 @MainActor @Observable final class Model {
     var status: ServerStatus?
     var error: String?
     var login = SMAppService.mainApp.status == .enabled
+    var transfers: [Transfer] = []
+    var dismissed: Set<String> = []
     var server: Server?
     var wake: NSObjectProtocol?
+    var statusChanged: (() -> Void)?
     init() {
         do {
-            server = try Server { [weak self] status in Task { @MainActor in self?.status = status } }
+            server = try Server(transferUpdate: { [weak self] transfers in
+                Task { @MainActor in self?.transfers = transfers }
+            }) { [weak self] status in
+                Task { @MainActor in self?.status = status; self?.statusChanged?() }
+            }
             server?.start()
             wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.server?.recover() } }
         } catch { self.error = error.localizedDescription }
+    }
+    func send(_ urls: [URL]) {
+        guard status?.peer != nil else { error = "Pair a phone before sending files."; return }
+        guard !urls.isEmpty else { return }
+        error = nil; server?.send(urls: urls)
+    }
+    func chooseFiles() {
+        guard status?.peer != nil else { error = "Pair a phone before sending files."; return }
+        let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = false
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK { send(panel.urls) }
     }
     func setLogin(_ value: Bool) {
         do { if value { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; login = SMAppService.mainApp.status == .enabled }
@@ -26,32 +45,126 @@ import WaslaCore
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 }
-@main struct WaslaApp: App {
-    @State private var model = Model()
-    var body: some Scene {
-        MenuBarExtra {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Wasla").font(.headline)
-                if let peer = model.status?.peer {
-                    Text(peer)
-                    Text(model.status?.connected == true ? "Connected" : "Waiting for phone")
-                    Button("Forget phone") { model.server?.forget() }
-                } else {
-                    if let uri = model.status?.uri, let qr = model.qr(uri) {
-                        Image(nsImage: qr).interpolation(.none).resizable().frame(width: qr.size.width * floor(256 / qr.size.width), height: qr.size.height * floor(256 / qr.size.height)).padding(12).background(.white).frame(width: 280, height: 280)
-                    } else { ProgressView("Preparing pairing code…") }
-                    Text("Open Wasla on your phone and scan this code. Keep both devices on the same Wi-Fi.").fixedSize(horizontal: false, vertical: true)
-                }
-                if let error = model.error ?? model.status?.error { Text(error).foregroundStyle(.red) }
-                Divider()
-                Toggle("Launch at login", isOn: Binding(get: { model.login }, set: { model.setLogin($0) }))
-                Button("Quit Wasla") { NSApplication.shared.terminate(nil) }
-            }.padding().frame(width: 320)
-        } label: {
-            if let image = NSImage(named: "MenuBarIcon") {
-                let _ = { image.isTemplate = true }()
-                Image(nsImage: image).opacity(model.status?.connected == true ? 1 : 0.45)
-            } else { Image(systemName: model.status?.connected == true ? "link.circle.fill" : "link.circle") }
-        }.menuBarExtraStyle(.window)
+
+// Transparent overlay on the status button: the button draws the icon, this takes drops and clicks.
+@MainActor final class DropView: NSView {
+    var onDrop: (([URL]) -> Void)?
+    var onClick: (() -> Void)?
+    private var highlighted = false { didSet { needsDisplay = true } }
+    override func mouseDown(with event: NSEvent) { onClick?() }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else { return [] }
+        highlighted = true; return .copy
     }
+    override func draggingExited(_ sender: NSDraggingInfo?) { highlighted = false }
+    override func draggingEnded(_ sender: NSDraggingInfo) { highlighted = false }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        highlighted = false
+        let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        onDrop?(urls); return !urls.isEmpty
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard highlighted else { return }
+        NSColor.selectedContentBackgroundColor.withAlphaComponent(0.5).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
+    }
+}
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = Model()
+    let popover = NSPopover()
+    var item: NSStatusItem?
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); self.item = item
+        guard let button = item.button else { return }
+        let image = NSImage(named: "MenuBarIcon") ?? NSImage(systemSymbolName: "link.circle", accessibilityDescription: "Wasla")
+        image?.isTemplate = true; button.image = image
+        button.target = self; button.action = #selector(togglePopover)
+        let drop = DropView(frame: button.bounds); drop.autoresizingMask = [.width, .height]
+        drop.registerForDraggedTypes([.fileURL])
+        drop.onClick = { [weak self] in self?.togglePopover() }
+        drop.onDrop = { [weak self] urls in self?.model.send(urls); self?.showPopover() }
+        button.addSubview(drop)
+        popover.behavior = .transient
+        let host = NSHostingController(rootView: ContentView(model: model))
+        host.sizingOptions = .preferredContentSize
+        popover.contentViewController = host
+        model.statusChanged = { [weak self, weak button] in
+            button?.appearsDisabled = self?.model.status?.connected != true
+        }
+        model.statusChanged?()
+    }
+    @objc func togglePopover() { if popover.isShown { popover.performClose(nil) } else { showPopover() } }
+    func showPopover() {
+        guard let button = item?.button, !popover.isShown else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+}
+
+struct ContentView: View {
+    @Bindable var model: Model
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Wasla").font(.headline)
+            if let peer = model.status?.peer {
+                Text(peer)
+                Text(model.status?.connected == true ? "Connected" : "Waiting for phone")
+                Button("Forget phone") { model.server?.forget() }
+                Button("Send files…") { model.chooseFiles() }
+                let visible = model.transfers.filter { !model.dismissed.contains($0.id) }
+                if !visible.isEmpty {
+                    ScrollView { VStack(alignment: .leading, spacing: 12) {
+                        ForEach(visible) { transfer in TransferRow(transfer: transfer, model: model) }
+                    }.frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 250)
+                    Button("Clear finished") { for t in visible { switch t.state { case .done, .failed, .cancelled: model.dismissed.insert(t.id); default: break } } }
+                }
+            } else {
+                if let uri = model.status?.uri, let qr = model.qr(uri) {
+                    Image(nsImage: qr).interpolation(.none).resizable().frame(width: qr.size.width * floor(256 / qr.size.width), height: qr.size.height * floor(256 / qr.size.height)).padding(12).background(.white).frame(width: 280, height: 280)
+                } else { ProgressView("Preparing pairing code…") }
+                Text("Open Wasla on your phone and scan this code. Keep both devices on the same Wi-Fi.").fixedSize(horizontal: false, vertical: true)
+            }
+            if let error = model.error ?? model.status?.error { Text(error).foregroundStyle(.red) }
+            Divider()
+            Toggle("Launch at login", isOn: Binding(get: { model.login }, set: { model.setLogin($0) }))
+            Button("Quit Wasla") { NSApplication.shared.terminate(nil) }
+        }.padding().frame(width: 320)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            for provider in providers { _ = provider.loadObject(ofClass: URL.self) { url, _ in if let url { Task { @MainActor in model.send([url]) } } } }
+            return !providers.isEmpty
+        }
+    }
+}
+struct TransferRow: View {
+    let transfer: Transfer
+    let model: Model
+    var state: String {
+        switch transfer.state {
+        case .queued: return model.status?.connected == true ? "Queued" : "Waiting for phone"
+        case .active: return "Transferring"
+        case .done: return "Finished"
+        case .cancelled: return "Cancelled"
+        case .failed(let reason):
+            let messages = ["io": "Could not read or write the file", "not_found": "File not found", "changed": "File changed during transfer", "no_space": "Not enough disk space", "hash_mismatch": "File verification failed", "busy": "Phone is busy", "cancelled": "Cancelled by phone"]
+            return "Failed: " + (messages[reason] ?? reason.replacingOccurrences(of: "_", with: " "))
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(transfer.name).lineLimit(1)
+            Text(transfer.direction == .incoming ? "From phone" : "To phone").font(.caption)
+            ProgressView(value: transfer.total > 0 ? min(1, Double(transfer.done) / Double(transfer.total)) : (transfer.state == .done ? 1 : 0))
+            Text("\(ByteCountFormatter.string(fromByteCount: transfer.done, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: transfer.total, countStyle: .file)) · \(state)").font(.caption)
+            switch transfer.state {
+            case .queued, .active: Button("Cancel") { model.server?.cancel(id: transfer.id) }
+            case .done: if transfer.direction == .incoming, let url = transfer.finalPath { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
+            default: EmptyView()
+            }
+        }
+    }
+}
+@main struct WaslaApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    var body: some Scene { Settings { EmptyView() } }
 }
