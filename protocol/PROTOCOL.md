@@ -52,3 +52,49 @@ The QR contains this URI (all values percent-encoded as needed):
 Bonjour/NSD service type `_wasla._tcp`, TXT record `id=<mac id>`, `v=1`.
 The phone tries, in order: the address found by discovery (TXT id matches), then the last address that
 worked, then the addresses from the QR. The fingerprint pin makes a wrong address harmless.
+
+# Feature F2: files
+
+Files never travel on the control connection (the one that sent `hello`). Each transfer uses its own
+**data connection**: same port, same mutual TLS and pinning. The phone always opens it. The Mac accepts a
+data connection only from the paired fingerprint; anything else is closed. A data connection does not
+replace the control connection. At most 4 data connections at once; each side sends one file at a time.
+
+## Ids, sizes, names
+- `id`: lowercase UUID chosen by the sender; it stays the same across retries of the same file.
+- `size`: bytes, integer 0..2^50. `sha256`: 64 lowercase hex chars of the whole file.
+- `name`: the receiver MUST sanitize it: take the part after the last `/` or `\`; remove control characters
+  and `:`; strip leading dots and surrounding spaces; cut to 200 UTF-8 bytes keeping the extension;
+  empty becomes `file`. An existing file is never overwritten: add ` (1)`, ` (2)` ... before the extension.
+
+## Raw bytes
+After the reply that starts a transfer, exactly `size - offset` raw bytes follow on that connection, with no
+framing. Framed messages resume after them. Either side drops a data connection idle for 30 s.
+
+## Phone to Mac
+1. Data connection, first message phone -> Mac: `file_offer {id, name, size, sha256}`.
+2. Mac -> phone: `file_accept {id, offset}` (offset = bytes already held for this id) or
+   `file_error {id, reason}`.
+3. Phone sends the raw bytes from `offset`.
+4. Mac verifies size and SHA-256, moves the file into Downloads, replies `file_done {id, name}`
+   (final name) or `file_error {id, reason}`. The connection closes.
+
+## Mac to phone
+1. Mac -> phone on the CONTROL connection: `file_offer {id, name, size, sha256}`.
+2. Phone opens a data connection, first message: `file_get {id, offset}`.
+3. Mac -> phone: `file_data {id, offset}` then the raw bytes, or `file_error {id, reason}`.
+4. Phone verifies size and SHA-256, saves into Downloads, sends `file_done {id, name}` or
+   `file_error {id, reason}` on the data connection. The connection closes.
+
+## Failure, resume, cancel
+- `reason`: `cancelled` | `no_space` | `hash_mismatch` | `not_found` | `changed` | `io` | `busy`.
+- A broken connection is not a failure: the receiver keeps the partial bytes, keyed by (id, size, sha256);
+  the sender retries while connected (phone: opens again; Mac: re-sends `file_offer` after the next
+  `welcome`). On `hash_mismatch` the receiver deletes the partial and the transfer fails.
+- A receiver never exposes a partial or unverified file in Downloads. Partials older than 7 days are deleted.
+- Cancel: `file_cancel {id}` on the control connection, either direction; both drop the data connection and
+  delete the partial.
+- If the phone already completed an id and gets the offer again (lost `file_done`), it opens a data
+  connection and sends `file_done` as the first message instead of `file_get`. If the Mac gets a
+  `file_offer` for an id it already saved, it replies `file_done` immediately.
+- Unpairing cancels all transfers and deletes partials and queued files.
