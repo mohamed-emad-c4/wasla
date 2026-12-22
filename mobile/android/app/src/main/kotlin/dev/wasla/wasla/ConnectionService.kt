@@ -164,6 +164,20 @@ class ConnectionService : Service(), SessionHost {
     private fun downloadsIntent(): PendingIntent = PendingIntent.getActivity(this, 10,
         Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     fun unpair() { session?.unpair() }
+    fun send(message: org.json.JSONObject) { session?.sendIfConnected(message) }
+    override fun sessionReady() { NotificationService.instance?.replay() }
+    override fun notificationMessage(message: org.json.JSONObject) {
+        val key = message.optString("key")
+        val listener = NotificationService.instance
+        when (message.getString("type")) {
+            "notif_dismiss" -> listener?.dismiss(key)
+            "notif_reply" -> {
+                val done = { ok: Boolean -> send(Messages.message("notif_reply_result").put("key", key).put("id", message.optString("id")).put("ok", ok)) }
+                val text = message.optString("text")
+                if (listener == null || text.isEmpty()) done(false) else listener.reply(key, text, done)
+            }
+        }
+    }
     private fun notification(): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val active = if (::transfers.isInitialized) transfers.snapshot().firstOrNull { it["state"] == "active" } else null

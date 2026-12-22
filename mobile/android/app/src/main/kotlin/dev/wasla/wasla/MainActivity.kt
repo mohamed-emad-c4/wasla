@@ -15,6 +15,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        registerNotificationChannel(this, engine.dartExecutor.binaryMessenger)
         EventChannel(engine.dartExecutor.binaryMessenger, "dev.wasla/connection/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink) { ConnectionService.sink = sink; sink.success(snapshot()) }
             override fun onCancel(arguments: Any?) { ConnectionService.sink = null }

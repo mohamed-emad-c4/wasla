@@ -32,6 +32,8 @@ public final class Server: @unchecked Sendable {
     public func send(urls: [URL]) { files.enqueue(urls) }
     public func cancel(id: String) { files.cancel(id) }
     public func cancel(_ id: String) { cancel(id: id) }
+    private var notifications = NotificationState()
+    private var notificationHandler: (@Sendable (PhoneEvent) -> Void)?
     private let update: @Sendable (ServerStatus) -> Void
     private struct Link {
         let connection: NWConnection
@@ -66,12 +68,26 @@ public final class Server: @unchecked Sendable {
         self.timer?.cancel(); self.timer = nil; self.listener?.cancel(); self.listener = nil
         for id in Array(self.connections.keys) { self.drop(id) }
     } }
+    public func onNotification(_ handler: @escaping @Sendable (PhoneEvent) -> Void) { queue.async { self.notificationHandler = handler } }
+    public func dismissNotification(_ key: String) { queue.async {
+        if let message = self.notifications.dismiss(key, connected: self.active != nil) { self.sendNotification(message) }
+    } }
+    public func replyNotification(_ key: String, text: String) { queue.async {
+        let result = self.notifications.reply(key, text: text, connected: self.active != nil)
+        result.events.forEach { self.notificationHandler?($0) }
+        if let message = result.message { self.sendNotification(message) }
+    } }
+    private func sendNotification(_ message: NotificationWire) {
+        guard let id = active, let data = try? JSONEncoder().encode(message), let frame = try? Framing.wrap(data) else { return }
+        connections[id]?.connection.send(content: frame, completion: .contentProcessed { [weak self] error in if error != nil { self?.drop(id) } })
+    }
+    private func clearNotifications() { notificationHandler?(notifications.reset()) }
     public func recover() { queue.async { self.restart() } }
     public func forget() { queue.async {
         if let id = self.active { self.send(Message("unpair"), to: id, close: true) }
         self.files.forget()
         for id in Array(self.connections.keys) where self.connections[id]?.data == true { self.drop(id) }
-        self.pairing.forget()
+        self.pairing.forget(); self.clearNotifications()
         do { try self.persist(); try self.pairing.refresh() } catch { self.listener?.cancel(); self.listener = nil }
         self.active = nil; self.publish()
     } }
@@ -145,12 +161,12 @@ public final class Server: @unchecked Sendable {
             self.connections[id]?.connection.receive(minimumIncompleteLength: count, maximumLength: count) { [weak self] data, _, done, error in
                 guard let self else { return }
                 guard error == nil, let data, data.count == count, let message = try? Framing.decode(data) else { self.drop(id); return }
-                self.handle(message, id: id)
+                self.handle(message, data: data, id: id)
                 if done { self.drop(id) } else { self.readHeader(id) }
             }
         }
     }
-    private func handle(_ m: Message, id: UUID) {
+    private func handle(_ m: Message, data: Data, id: UUID) {
         guard let link = connections[id], !link.closing, let fp = link.fingerprint else { return }
         connections[id]?.received = Date()
         if !link.authenticated {
@@ -166,7 +182,7 @@ public final class Server: @unchecked Sendable {
             let previous = pairing
             if let reason = pairing.hello(m, fingerprint: fp) { send(Message("reject", reason: reason), to: id, close: true); publish(); return }
             do { try persist() } catch { pairing = previous; drop(id); return }
-            if previous.peer != nil && previous.peer?.fingerprint != pairing.peer?.fingerprint { files.forget(); for key in Array(connections.keys) where connections[key]?.data == true { drop(key) } }
+            if previous.peer != nil && previous.peer?.fingerprint != pairing.peer?.fingerprint { files.forget(); clearNotifications(); for key in Array(connections.keys) where connections[key]?.data == true { drop(key) } }
             if let old = active, old != id { drop(old) }
             active = id; connections[id]?.authenticated = true
             send(Message("welcome", v: 1, name: name, id: identity.id), to: id); files.connection(true); publish(); return
@@ -177,10 +193,14 @@ public final class Server: @unchecked Sendable {
         case "unpair":
             files.forget()
             for key in Array(connections.keys) where connections[key]?.data == true { drop(key) }
-            pairing.forget()
+            pairing.forget(); clearNotifications()
             do { try persist(); try pairing.refresh() } catch { listener?.cancel(); listener = nil }
             drop(id); publish()
-        default: break
+        default:
+            guard m.type.hasPrefix("notif_"), id == active, let wire = try? JSONDecoder().decode(NotificationWire.self, from: data) else { break }
+            let result = notifications.receive(wire)
+            result.events.forEach { notificationHandler?($0) }
+            result.replies.forEach { sendNotification($0) }
         }
     }
     private func send(_ m: Message, to id: UUID, close: Bool = false) {

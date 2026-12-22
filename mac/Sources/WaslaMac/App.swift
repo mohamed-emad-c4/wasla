@@ -13,12 +13,17 @@ import WaslaCore
     var server: Server?
     var wake: NSObjectProtocol?
     var statusChanged: (() -> Void)?
+    var notificationsBlocked = false
+    var notifications: MacNotifications?
     init() {
         do {
             server = try Server(transferUpdate: { [weak self] transfers in
                 Task { @MainActor in self?.transfers = transfers }
             }) { [weak self] status in
                 Task { @MainActor in self?.status = status; self?.statusChanged?() }
+            }
+            if let server {
+                notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
             }
             server?.start()
             wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.server?.recover() } }
@@ -126,6 +131,7 @@ struct ContentView: View {
                 Text("Open Wasla on your phone and scan this code. Keep both devices on the same Wi-Fi.").fixedSize(horizontal: false, vertical: true)
             }
             if let error = model.error ?? model.status?.error { Text(error).foregroundStyle(.red) }
+            if model.notificationsBlocked { Text("Notifications are off. Allow Wasla in System Settings, Notifications.").fixedSize(horizontal: false, vertical: true) }
             Divider()
             Toggle("Launch at login", isOn: Binding(get: { model.login }, set: { model.setLogin($0) }))
             Button("Quit Wasla") { NSApplication.shared.terminate(nil) }

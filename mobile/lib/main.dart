@@ -2,23 +2,26 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'bridge.dart';
+import 'notifications.dart';
 
-void main() => runApp(WaslaApp(bridge: NativeBridge()));
+void main() => runApp(WaslaApp(bridge: NativeBridge(), notifications: NativeNotificationsBridge()));
 
 class WaslaApp extends StatelessWidget {
-  const WaslaApp({super.key, required this.bridge});
+  const WaslaApp({super.key, required this.bridge, this.notifications});
   final ConnectionBridge bridge;
+  final NotificationsBridge? notifications;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Wasla',
     theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF005764)).copyWith(secondary: const Color(0xFF0082FF))),
-    home: HomeScreen(bridge: bridge),
+    home: HomeScreen(bridge: bridge, notifications: notifications),
   );
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.bridge});
+  const HomeScreen({super.key, required this.bridge, this.notifications});
   final ConnectionBridge bridge;
+  final NotificationsBridge? notifications;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -111,6 +114,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const SizedBox(height: 24),
           if (_state.status == 'Needs pairing again') FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan QR')),
           OutlinedButton(onPressed: () async { try { await widget.bridge.unpair(); await _refresh(); } catch (error) { _error(error); } }, child: const Text('Unpair')),
+          if (widget.notifications != null) ...[
+            const SizedBox(height: 24),
+            NotificationsCard(bridge: widget.notifications!),
+          ],
           if (!_state.batteryExempt) ...[
             const SizedBox(height: 24),
             Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

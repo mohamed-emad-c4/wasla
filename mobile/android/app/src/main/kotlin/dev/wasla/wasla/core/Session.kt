@@ -6,6 +6,9 @@ import java.net.SocketTimeoutException
 interface SessionHost {
     fun fileMessage(message: org.json.JSONObject) {}
     fun dataPeer(peer: Pairing?) {}
+    /** Called on the connection thread after every welcome. */
+    fun sessionReady() {}
+    fun notificationMessage(message: org.json.JSONObject) {}
     fun saved(): Pairing?
     fun save(pairing: Pairing)
     fun forget()
@@ -22,12 +25,14 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
     private var generation = 0L
     private var pending: Pairing? = null
     private var socket: Socket? = null
-    private var connected = false
+    @Volatile private var connected = false
     private var stoppedForRePair = false
     private var unpairRequested = false
     private val backoff = Backoff()
     private val commands = java.util.concurrent.ConcurrentLinkedQueue<org.json.JSONObject>()
     fun sendControl(message: org.json.JSONObject) { commands.add(message) }
+    /** For notifications: nothing is kept while the connection is down. */
+    fun sendIfConnected(message: org.json.JSONObject) { if (connected) commands.add(message) }
     private val worker = Thread({ try { loop() } catch (_: InterruptedException) { } }, "Wasla connection").apply { start() }
 
     fun pair(pairing: Pairing) = synchronized(lock) { pending = pairing; stoppedForRePair = false; change() }
@@ -80,9 +85,10 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
                         synchronized(lock) {
                             if (!current(g) || unpairRequested) error("Cancelled")
                             host.save(pairing.copy(code = null, name = first.getString("name"), last = address))
-                            host.dataPeer(pairing.copy(code = null, last = address))
                             pending = null; connected = true; backoff.reset(); host.status("Connected")
+                            host.dataPeer(pairing.copy(code = null, last = address))
                         }
+                        host.sessionReady()
                         welcomed = true
                         keepAlive(s, g)
                         break
@@ -117,6 +123,7 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
                 when (message.getString("type")) {
                     "ping" -> Frames.write(s.getOutputStream(), Messages.message("pong"))
                     "file_offer", "file_cancel" -> host.fileMessage(message)
+                    "notif_dismiss", "notif_reply" -> host.notificationMessage(message)
                     "unpair" -> { synchronized(lock) { if (current(g)) { host.forget(); generation++; host.status("Connecting") } }; return }
                 }
                 received = System.nanoTime()
