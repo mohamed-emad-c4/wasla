@@ -14,7 +14,8 @@ import WaslaCore
     static func tool(_ name: String) -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var folders = ["/opt/homebrew/bin", "/usr/local/bin", home + "/Library/Application Support/Wasla/scrcpy"]
-        if name == "adb" { folders.append(home + "/Library/Android/sdk/platform-tools") }
+        // The SDK's adb wins over the one shipped with scrcpy: two versions would keep restarting each other's server.
+        if name == "adb" { folders.insert(home + "/Library/Android/sdk/platform-tools", at: 2) }
         return folders.map { $0 + "/" + name }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
     func show() {
