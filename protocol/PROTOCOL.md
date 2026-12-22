@@ -171,3 +171,29 @@ the queued and active transfers that came from browsing.
   Downloads. If the phone cannot use `dir` (gate closed, bad path, folder gone), it opens a data
   connection and sends `file_error {id, reason}` as the first message instead of `file_get`; `reason` is
   `not_found` or `io`. The Mac marks that transfer failed.
+
+# Later features
+
+All on the control connection, after `welcome`. A receiver ignores a type it does not know. Every frame obeys the
+64 KiB limit. Text limits are cut or refused by the sender.
+
+| type | direction | fields |
+| --- | --- | --- |
+| `clip_set` | either | `text` (1..16000 UTF-16 units and the frame must fit); receiver puts it on its clipboard |
+| `status` | phone → Mac, after `welcome` and on change | `battery` (0..100), `charging` (bool) |
+| `ring_start`, `ring_stop` | Mac → phone | none. The phone stops by itself after 60 s |
+| `ring_state` | phone → Mac | `ringing` (bool) |
+| `link_open` | either | `url` (http or https only, at most 8000 chars) |
+| `media_state` | phone → Mac, after `welcome` and on change | `available`, `playing` (bool), `title`, `artist`, `app` (strings, 200) |
+| `media_cmd` | Mac → phone | `action`: `play_pause` \| `next` \| `previous` \| `volume_up` \| `volume_down` |
+| `photos_list` | Mac → phone | `req`, `limit` (1..60) |
+| `photos` | phone → Mac | `req`, `items`: `{id, path, size, time}`, newest first; or `reason`: `not_allowed` \| `disabled` \| `io` |
+| `photo_thumb` | Mac → phone | `req`, `id` |
+| `photo_thumbnail` | phone → Mac | `req`, `id`, `data` (base64 JPEG, at most 48000 chars, may be empty) |
+| `remote` | phone → Mac | `action`: `volume_up` \| `volume_down` \| `mute` \| `next` \| `previous` \| `play_pause` |
+| `call_state` | phone → Mac | `ringing`, `active` (bool), `caller` (string, 200) |
+| `call_cmd` | Mac → phone | `action`: `reject` \| `silence` |
+| `call_result` | phone → Mac | `action`, `ok` (bool) |
+
+A gallery download is a normal `fs_get` with the item's `path`, under the same "File browsing" gate. Automatic
+photo transfer and scans are normal F2 phone-to-Mac transfers (`dir` = `Wasla Photos` for automatic photos).

@@ -50,6 +50,19 @@ public final class Server: @unchecked Sendable {
     }
     public func cancel(id: String) { files.cancel(id) }
     public func cancel(_ id: String) { cancel(id: id) }
+    private var featureHandlers: [@Sendable (String, Data) -> Void] = []
+    /// Feature messages from the authenticated phone: the type and the whole JSON object.
+    public func onFeatureMessage(_ handler: @escaping @Sendable (String, Data) -> Void) { queue.async { self.featureHandlers.append(handler) } }
+    /// Dropped when the phone is not connected.
+    public func sendFeature<T: Encodable & Sendable>(_ message: T) { queue.async {
+        guard let id = self.active, let data = try? JSONEncoder().encode(message), let frame = try? Framing.wrap(data) else { return }
+        self.connections[id]?.connection.send(content: frame, completion: .contentProcessed { [weak self] error in if error != nil { self?.drop(id) } })
+    } }
+    /// The connected phone's IP address, or nil.
+    public func phoneHost(_ completion: @escaping @Sendable (String?) -> Void) { queue.async {
+        guard let id = self.active, case let .hostPort(host, _)? = self.connections[id]?.connection.currentPath?.remoteEndpoint else { completion(nil); return }
+        completion("\(host)".components(separatedBy: "%").first)
+    } }
     private var notifications = NotificationState()
     private var notificationListHandler: (@Sendable ([PhoneNotification]) -> Void)?
     private var notificationHandler: (@Sendable (PhoneEvent) -> Void)?
@@ -220,7 +233,8 @@ public final class Server: @unchecked Sendable {
             do { try persist(); try pairing.refresh() } catch { listener?.cancel(); listener = nil }
             drop(id); publish()
         default:
-            guard m.type.hasPrefix("notif_"), id == active, let wire = try? JSONDecoder().decode(NotificationWire.self, from: data) else { break }
+            guard m.type.hasPrefix("notif_") else { featureHandlers.forEach { $0(m.type, data) }; break }
+            guard id == active, let wire = try? JSONDecoder().decode(NotificationWire.self, from: data) else { break }
             let result = notifications.receive(wire)
             notificationListHandler?(notifications.list)
             result.events.forEach { notificationHandler?($0) }

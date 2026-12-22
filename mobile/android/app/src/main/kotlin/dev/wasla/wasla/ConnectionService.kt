@@ -6,6 +6,7 @@ import android.content.pm.ServiceInfo
 import android.net.*
 import android.os.*
 import dev.wasla.wasla.core.*
+import dev.wasla.wasla.features.*
 
 class ConnectionService : Service(), SessionHost {
     private lateinit var store: PairingStore
@@ -25,6 +26,7 @@ class ConnectionService : Service(), SessionHost {
     private val updatePending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val reported = mutableSetOf<String>()
     private val progressNotifications = mutableSetOf<Int>()
+    private val features = mutableListOf<Feature>()
     @Volatile private var state = "Connecting"
     @Volatile private var lastError: String? = null
     // Android reports capability changes for things like signal strength, so only a real change of
@@ -65,8 +67,12 @@ class ConnectionService : Service(), SessionHost {
         instance = this
         session = Session(this, tls, Build.MODEL)
         connectivity.registerDefaultNetworkCallback(callback)
+        addFeatures()
         transfersChanged()
     }
+    private fun addFeatures() {
+    }
+    override fun featureMessage(message: org.json.JSONObject) { main.post { if (instance === this) features.forEach { it.message(message) } } }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // This service is private. Pairing input originates solely in the in-app scanner bridge.
         intent?.getStringExtra("scan")?.let {
@@ -104,6 +110,7 @@ class ConnectionService : Service(), SessionHost {
             // held only by a connected foreground service and released on drop.
             if (state == "Connected" && !heartbeatWakeLock.isHeld) heartbeatWakeLock.acquire()
             if (state != "Connected" && heartbeatWakeLock.isHeld) heartbeatWakeLock.release()
+            if (state != "Connected") features.forEach { it.disconnected() }
             getSystemService(NotificationManager::class.java).notify(1, notification())
             publish()
             if (store.read() == null && error != null) stopSelf()
@@ -206,7 +213,10 @@ class ConnectionService : Service(), SessionHost {
         Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     fun unpair() { session?.unpair() }
     fun send(message: org.json.JSONObject) { session?.sendIfConnected(message) }
-    override fun sessionReady() { NotificationService.instance?.replay() }
+    override fun sessionReady() {
+        NotificationService.instance?.replay()
+        main.post { if (instance === this) features.forEach { it.ready() } }
+    }
     override fun notificationMessage(message: org.json.JSONObject) {
         val key = message.optString("key")
         val listener = NotificationService.instance
@@ -233,6 +243,7 @@ class ConnectionService : Service(), SessionHost {
     }
     override fun onDestroy() {
         instance = null
+        features.forEach { it.close() }
         connectivity.unregisterNetworkCallback(callback)
         discovery.close(); session?.close(); session = null
         transferCommands.shutdown()

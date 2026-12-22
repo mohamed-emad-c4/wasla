@@ -9,6 +9,8 @@ interface SessionHost {
     fun dataPeer(peer: Pairing?) {}
     /** Called on the connection thread after every welcome. */
     fun sessionReady() {}
+    /** Any message the session does not handle itself. Called on the connection thread. */
+    fun featureMessage(message: org.json.JSONObject) {}
     fun notificationMessage(message: org.json.JSONObject) {}
     fun saved(): Pairing?
     fun save(pairing: Pairing)
@@ -126,7 +128,9 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
                     "fs_list", "fs_get" -> host.browseMessage(message)
                     "file_offer", "file_cancel" -> host.fileMessage(message)
                     "notif_dismiss", "notif_reply" -> host.notificationMessage(message)
+                    "pong", "file_accept", "file_get", "file_data", "file_done", "file_error" -> {}
                     "unpair" -> { synchronized(lock) { if (current(g)) { host.forget(); generation++; host.status("Connecting") } }; return }
+                    else -> host.featureMessage(message)
                 }
                 received = System.nanoTime()
             }

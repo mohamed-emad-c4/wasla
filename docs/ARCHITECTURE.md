@@ -53,6 +53,21 @@
 | الإشعارات | إشعارات macOS الأصلية (UserNotifications) بزرارين: Reply وDismiss | NotificationListenerService وRemoteInput، واختيار التطبيقات من شاشة Flutter |
 | الشاشة | زرار "اعرض الموبايل" يشغّل scrcpy | Developer options ثم Wireless debugging |
 
+## مميزات النسخة 5
+كل ميزة في ملف لوحده على الطرفين، ورسايلها JSON على اتصال التحكم (`protocol/PROTOCOL.md`).
+
+| الميزة | على الماك | على الموبايل |
+| --- | --- | --- |
+| الحافظة | يراقب NSPasteboard (ويتجاهل كلمات السر) | يكتب مباشرة، ويقرأ من Activity شفافة بعد ضغطة |
+| الشاشة | `adb` (mDNS) ثم `scrcpy` | Wireless debugging |
+| البطارية / فين موبايلي | كارت وإشعار | `ACTION_BATTERY_CHANGED`، وصوت على قناة المنبّه |
+| اللينكات | AppleScript للمتصفح، `NSWorkspace` للفتح | إشعار يفتح اللينك (أندرويد بيمنع الفتح من الخلفية) |
+| ميديا الموبايل | أزرار | `MediaSessionManager` (بإذن الإشعارات الموجود) |
+| الصور | شبكة صور، والتنزيل بـ `fs_get` | MediaStore و"All files access" |
+| سكانر | ملف PDF عادي في Downloads | ML Kit Document Scanner (على الجهاز، محتاج Google Play services) |
+| ريموت | AppleScript للصوت، وCGEvent للأسهم (إذن Accessibility) | أزرار |
+| المكالمات | إشعار بزرارين | إشعار المكالمة من NotificationListener، و`TelecomManager.endCall` |
+
 ## القرارات
 
 | القرار | المقترح | البديل | السبب | الحالة |
