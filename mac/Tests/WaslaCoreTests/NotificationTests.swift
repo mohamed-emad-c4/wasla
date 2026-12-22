@@ -36,6 +36,16 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(state.receive(post("a", text: "new")).events.count, 1)
     }
 
+    func testIconGoesWithItsApp() {
+        var state = NotificationState()
+        XCTAssertTrue(state.receive(NotificationWire(type: "notif_icon", pkg: "chat", icon: "AQID")).events.isEmpty)
+        guard case .show(let n) = state.receive(post("a")).events.first else { return XCTFail("Nothing shown") }
+        XCTAssertEqual(n.icon, Data([1, 2, 3]))
+        _ = state.reset()
+        guard case .show(let later) = state.receive(post("b")).events.first else { return XCTFail("Nothing shown") }
+        XCTAssertNil(later.icon)
+    }
+
     func testOfflineDismissWaitsForSync() {
         var state = NotificationState()
         XCTAssertNil(state.dismiss("a", connected: false))

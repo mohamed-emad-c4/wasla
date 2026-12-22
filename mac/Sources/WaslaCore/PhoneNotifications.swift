@@ -6,6 +6,8 @@ public struct PhoneNotification: Sendable, Equatable {
     public let canReply: Bool
     /// Show without a banner or a sound.
     public let quiet: Bool
+    /** PNG of the app's icon, when the phone has sent one. */
+    public var icon: Data? = nil
 }
 
 public enum PhoneEvent: Sendable, Equatable {
@@ -30,18 +32,24 @@ struct NotificationWire: Codable, Equatable {
     var quiet: Bool?
     var id: String?
     var ok: Bool?
+    var icon: String?
 }
 
 /// What the Mac knows about the phone's notifications. Kept in memory only.
 struct NotificationState {
     private var known: [String: PhoneNotification] = [:]
     private var dismissLater: Set<String> = []
+    private var icons: [String: Data] = [:]
 
     mutating func receive(_ m: NotificationWire) -> (events: [PhoneEvent], replies: [NotificationWire]) {
         switch m.type {
+        case "notif_icon":
+            guard let pkg = m.pkg, let encoded = m.icon, encoded.utf8.count <= 48_000, icons.count < 500 || icons[pkg] != nil,
+                  let data = Data(base64Encoded: encoded) else { break }
+            icons[pkg] = data
         case "notif_post":
             guard let key = m.key, let pkg = m.pkg, let app = m.app, let title = m.title, let text = m.text else { break }
-            let n = PhoneNotification(key: key, pkg: pkg, app: app, title: title, text: text, time: m.time ?? 0, canReply: m.canReply ?? false, quiet: m.quiet ?? false)
+            let n = PhoneNotification(key: key, pkg: pkg, app: app, title: title, text: text, time: m.time ?? 0, canReply: m.canReply ?? false, quiet: m.quiet ?? false, icon: icons[pkg])
             // A replay of what is already shown must not bring it up again.
             if let old = known[key], old.title == title, old.text == text, old.canReply == n.canReply, n.quiet { break }
             known[key] = n
@@ -77,5 +85,5 @@ struct NotificationState {
         return ([], NotificationWire(type: "notif_reply", key: key, text: String(decoding: end, as: UTF16.self), id: UUID().uuidString.lowercased()))
     }
 
-    mutating func reset() -> PhoneEvent { known = [:]; dismissLater = []; return .keep([]) }
+    mutating func reset() -> PhoneEvent { known = [:]; dismissLater = []; icons = [:]; return .keep([]) }
 }

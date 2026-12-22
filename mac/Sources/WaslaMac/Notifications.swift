@@ -34,6 +34,7 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, Sendab
             content.threadIdentifier = n.pkg
             content.categoryIdentifier = n.canReply ? "phone.reply" : "phone"
             content.userInfo = ["phone": true]
+            if let icon = n.icon, let attachment = Self.attachment(icon) { content.attachments = [attachment] }
             if n.quiet { content.interruptionLevel = .passive } else { content.sound = .default }
             center.add(UNNotificationRequest(identifier: n.key, content: content, trigger: nil))
         case .remove(let key):
@@ -50,6 +51,18 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, Sendab
             content.body = n.map { "Open \($0.app) on your phone to answer \($0.title)." } ?? "Open the app on your phone to answer."
             content.sound = .default
             center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        }
+    }
+
+    /// macOS moves an attached file into its own store, so each notification gets a fresh copy.
+    private static func attachment(_ png: Data) -> UNNotificationAttachment? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wasla-icon-" + UUID().uuidString + ".png")
+        do {
+            try png.write(to: url)
+            return try UNNotificationAttachment(identifier: "icon", url: url, options: nil)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            return nil
         }
     }
 

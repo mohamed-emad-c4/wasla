@@ -6,11 +6,16 @@ import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import dev.wasla.wasla.core.Messages
 import dev.wasla.wasla.core.NotificationItem
 import dev.wasla.wasla.core.NotificationMirror
 import org.json.JSONArray
@@ -34,6 +39,8 @@ class NotificationService : NotificationListenerService() {
     private val mirror = NotificationMirror()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var apps: NotificationApps
+    /** Apps whose icon the Mac already has on this connection. */
+    private val iconsSent = mutableSetOf<String>()
 
     override fun onCreate() { super.onCreate(); apps = NotificationApps(this) }
     override fun onListenerConnected() { instance = this; replay() }
@@ -47,15 +54,37 @@ class NotificationService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val item = item(sbn)
         // A notification that stops qualifying (for example it became ongoing) leaves the Mac.
-        send(if (item == null) mirror.removed(sbn.key) else mirror.post(item))
+        if (item == null) send(mirror.removed(sbn.key)) else mirror.post(item)?.let(::sendPost)
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification) = send(mirror.removed(sbn.key))
 
     private fun send(message: JSONObject?) { if (message != null) ConnectionService.instance?.send(message) }
 
+    private fun sendPost(message: JSONObject) {
+        val pkg = message.optString("pkg")
+        if (pkg.isNotEmpty() && iconsSent.add(pkg)) icon(pkg)?.let { send(Messages.message("notif_icon").put("pkg", pkg).put("icon", it)) }
+        send(message)
+    }
+
+    private fun icon(pkg: String): String? = try {
+        val drawable = packageManager.getApplicationIcon(pkg)
+        // A smaller size is the fallback for a detailed icon that would not fit.
+        sequenceOf(128, 64).map { size ->
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(Canvas(bitmap))
+            val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            bitmap.recycle()
+            Base64.encodeToString(bytes, Base64.NO_WRAP)
+        }.firstOrNull { it.length <= 48_000 }
+    } catch (_: Exception) { null }
+
     private fun current(): List<StatusBarNotification> = try { activeNotifications?.toList() ?: emptyList() } catch (_: SecurityException) { emptyList() }
 
-    fun replay() { main.post { if (instance === this) mirror.sync(current().mapNotNull(::item)).forEach(::send) } }
+    fun replay() { main.post { if (instance === this) {
+        iconsSent.clear()
+        mirror.sync(current().mapNotNull(::item)).forEach(::sendPost)
+    } } }
 
     fun dismiss(key: String) { main.post { if (instance === this && mirror.mirrored(key)) cancelNotification(key) } }
 

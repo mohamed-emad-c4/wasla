@@ -106,6 +106,7 @@ All messages travel on the control connection, after `welcome`. All types start 
 | type | direction | fields |
 | --- | --- | --- |
 | `notif_post` | phone → Mac | `key`, `pkg`, `app`, `title`, `text` (strings), `time` (ms since epoch), `canReply` (bool), `quiet` (bool) |
+| `notif_icon` | phone → Mac | `pkg`, `icon` (base64 PNG of the app's icon, at most 48000 characters) |
 | `notif_removed` | phone → Mac | `key` |
 | `notif_sync` | phone → Mac, once after `welcome` | `keys` (array): everything still showing on the phone |
 | `notif_dismiss` | Mac → phone | `key` |
@@ -113,6 +114,8 @@ All messages travel on the control connection, after `welcome`. All types start 
 | `notif_reply_result` | phone → Mac | `key`, `id`, `ok` (bool) |
 
 - `key` is the phone's opaque notification id. A `notif_post` with a known key replaces that notification.
+- `notif_icon` comes before the first `notif_post` of that `pkg`, and again after each `notif_sync`.
+  The Mac keeps icons in memory only; without one the notification is shown without a picture.
 - `quiet: true` means show without banner or sound: replays after reconnect, the user's own messages, and
   "alert once" updates.
 - Limits (UTF-16 units, cut by the sender): `app` and `title` 200, `text` and reply `text` 4000, `key` 512.
