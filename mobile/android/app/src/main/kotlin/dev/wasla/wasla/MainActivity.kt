@@ -15,6 +15,27 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "dev.wasla/files").setMethodCallHandler { call, result ->
+            try {
+                val access = FileAccess(this)
+                when (call.method) {
+                    "status" -> result.success(mapOf("supported" to access.supported, "allowed" to access.allowed, "enabled" to access.enabled))
+                    "setEnabled" -> {
+                        access.enabled = call.arguments as Boolean
+                        if (!access.enabled) ConnectionService.instance?.browsingDisabled()
+                        result.success(null)
+                    }
+                    "openAccess" -> {
+                        if (access.supported) {
+                            try { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }
+                            catch (_: android.content.ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) { result.error("wasla", e.message, null) }
+        }
         registerNotificationChannel(this, engine.dartExecutor.binaryMessenger)
         EventChannel(engine.dartExecutor.binaryMessenger, "dev.wasla/connection/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink) { ConnectionService.sink = sink; sink.success(snapshot()) }
@@ -34,9 +55,11 @@ class MainActivity : FlutterActivity() {
                     "unpair" -> {
                         ConnectionService.instance?.unpair() ?: run {
                             val storage = TransferStorage(this)
-                            storage.root.listFiles()?.forEach { it.delete() }
                             PairingStore(this).clear()
-                            Thread { try { storage.cleanupPending(true) } catch (_: Exception) { } }.start()
+                            Thread {
+                                try { storage.cleanupPending(true) } catch (_: Exception) { }
+                                storage.root.listFiles()?.forEach { it.delete() }
+                            }.start()
                         }
                         result.success(null)
                     }

@@ -33,17 +33,17 @@ object FileNames {
     }
 }
 
-data class FileOffer(val id: String, val name: String, val size: Long, val sha256: String) {
+data class FileOffer(val id: String, val name: String, val size: Long, val sha256: String, val dir: String? = null) {
     init {
         require(UUID.fromString(id).toString() == id)
         require(size in 0..(1L shl 50)); require(sha256.matches(Regex("[0-9a-f]{64}")))
     }
-    fun message() = Messages.message("file_offer").put("id", id).put("name", name).put("size", size).put("sha256", sha256)
+    fun message() = Messages.message("file_offer").put("id", id).put("name", name).put("size", size).put("sha256", sha256).apply { dir?.let { put("dir", it) } }
     companion object {
         fun parse(m: JSONObject): FileOffer {
             require(m.get("name") is String)
             val size = m.get("size"); require(size is Int || size is Long)
-            return FileOffer(m.getString("id"), m.getString("name"), (size as Number).toLong(), m.getString("sha256"))
+            return FileOffer(m.getString("id"), m.getString("name"), (size as Number).toLong(), m.getString("sha256"), if (m.has("dir")) m.getString("dir") else null)
         }
         fun digest(file: File, cancelled: () -> Boolean = { false }): MessageDigest {
             val digest = MessageDigest.getInstance("SHA-256")
@@ -74,13 +74,13 @@ object FileData {
         val v = m.get("offset"); require(v is Int || v is Long)
         return (v as Number).toLong().also { require(it in 0..size) }
     }
-    fun send(offer: FileOffer, file: File, input: InputStream, output: OutputStream, cancelled: () -> Boolean, progress: (Long) -> Unit, checkSource: Boolean = true): String {
+    fun send(offer: FileOffer, file: File, input: InputStream, output: OutputStream, cancelled: () -> Boolean, progress: (Long) -> Unit, checkSource: Boolean = true, openSource: (() -> File)? = null): String {
         if (!file.isFile || file.length() != offer.size || checkSource && FileOffer.hash(file, cancelled) != offer.sha256) throw TransferFailure("changed")
         Frames.write(output, offer.message())
         val accept = reply(input, offer.id)
         if (accept.getString("type") == "file_done") return accept.getString("name")
         val start = offset(accept, "file_accept", offer.size)
-        FileInputStream(file).use { source -> source.channel.position(start); copy(source, output, offer.size - start, start, cancelled, progress) }
+        FileInputStream(openSource?.invoke() ?: file).use { source -> source.channel.position(start); copy(source, output, offer.size - start, start, cancelled, progress) }
         output.flush()
         val done = reply(input, offer.id); require(done.getString("type") == "file_done")
         return done.getString("name")

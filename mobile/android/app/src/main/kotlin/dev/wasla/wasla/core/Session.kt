@@ -4,6 +4,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 
 interface SessionHost {
+    fun browseMessage(message: org.json.JSONObject) {}
     fun fileMessage(message: org.json.JSONObject) {}
     fun dataPeer(peer: Pairing?) {}
     /** Called on the connection thread after every welcome. */
@@ -122,6 +123,7 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
             if (message != null) {
                 when (message.getString("type")) {
                     "ping" -> Frames.write(s.getOutputStream(), Messages.message("pong"))
+                    "fs_list", "fs_get" -> host.browseMessage(message)
                     "file_offer", "file_cancel" -> host.fileMessage(message)
                     "notif_dismiss", "notif_reply" -> host.notificationMessage(message)
                     "unpair" -> { synchronized(lock) { if (current(g)) { host.forget(); generation++; host.status("Connecting") } }; return }

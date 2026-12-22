@@ -20,9 +20,15 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
                 private val publish: (File, String, () -> Boolean) -> FilePublication,
                 private val changed: () -> Unit,
                 private val control: (JSONObject) -> Unit) : AutoCloseable {
+    private var browse: Browse? = null
+    private var gate: () -> Boolean = { false }
+    private var folderPublish: ((File, String, String, () -> Boolean) -> FilePublication)? = null
+    fun configureBrowse(value: Browse, allowed: () -> Boolean, publication: (File, String, String, () -> Boolean) -> FilePublication) {
+        synchronized(lock) { browse = value; gate = allowed; folderPublish = publication; if (!gate()) cancelBrowse() }
+    }
     private data class Entry(val offer: FileOffer, val direction: String, var state: String = "queued",
                              var done: Long = 0, var reason: String? = null, var finalName: String? = null,
-                             var hidden: Boolean = false, @Volatile var socket: Socket? = null)
+                             val source: String? = null, var hidden: Boolean = false, @Volatile var socket: Socket? = null)
     private val entries = linkedMapOf<String, Entry>()
     private val lock = Object()
     private var peer: Pairing? = null
@@ -40,7 +46,7 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
                 val m = array.getJSONObject(i); val offer = FileOffer.parse(m)
                 entries[offer.id] = Entry(offer, m.getString("direction"), m.getString("state").let { if (it == "active") "queued" else it },
                     done = if (m.getString("state") == "done") offer.size else 0,
-                    reason = m.optString("reason").ifEmpty { null }, finalName = m.optString("finalName").ifEmpty { null }, hidden = m.optBoolean("hidden"))
+                    reason = m.optString("reason").ifEmpty { null }, finalName = m.optString("finalName").ifEmpty { null }, hidden = m.optBoolean("hidden"), source = if (m.has("source")) m.getString("source") else null)
             }
         }
         cleanup()
@@ -62,18 +68,31 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
             if (delete) candidate.delete()
         }
     }
-    private fun file(e: Entry) = root.resolve(e.offer.id + if (e.direction == "in") ".part" else ".out")
+    private fun ownedFile(e: Entry) = root.resolve(e.offer.id + if (e.direction == "in") ".part" else ".out")
+    private fun source(e: Entry): File {
+        if (e.source == null) return ownedFile(e)
+        if (!gate()) throw TransferFailure("cancelled")
+        return try { browse!!.resolve(e.source) } catch (_: Exception) { throw TransferFailure("changed") }
+    }
+    fun cancelBrowse() = synchronized(lock) {
+        entries.values.filter { it.source != null || it.offer.dir != null }.forEach { cancel(it.offer.id) }
+    }
+    fun enqueueBrowse(offer: FileOffer, path: String, failed: Boolean = false) = synchronized(lock) {
+        check(alive)
+        entries[offer.id] = Entry(offer, "out", state = if (failed) "failed" else if (gate()) "queued" else "cancelled", source = path, reason = if (failed) "io" else null)
+        persist(); lock.notifyAll(); changed()
+    }
     private fun persist() {
         val array = JSONArray()
         entries.values.forEach { e -> array.put(e.offer.message().put("direction", e.direction).put("state", e.state)
-            .put("reason", e.reason).put("finalName", e.finalName).put("hidden", e.hidden)) }
+            .put("reason", e.reason).put("finalName", e.finalName).put("hidden", e.hidden).put("source", e.source)) }
         val temp = root.resolve("queue.tmp")
         temp.outputStream().use { it.write(array.toString().toByteArray()); it.fd.sync() }
         Files.move(temp.toPath(), root.resolve("queue.json").toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
     fun snapshot(): List<Map<String, Any?>> = synchronized(lock) { entries.values.filter { !it.hidden }.map {
         mapOf("id" to it.offer.id, "name" to (it.finalName ?: FileNames.sanitize(it.offer.name)), "direction" to it.direction,
-            "total" to it.offer.size, "done" to it.done, "state" to it.state, "reason" to it.reason)
+            "total" to it.offer.size, "browse" to (it.source != null), "done" to it.done, "state" to it.state, "reason" to it.reason)
     } }
     fun connected(value: Pairing?) = synchronized(lock) {
         if (value != null) {
@@ -96,7 +115,7 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
             if (!alive || !acceptOffers) return@synchronized
             val offer = FileOffer.parse(m); val old = entries[offer.id]
             if (old != null) {
-                if (old.offer.size != offer.size || old.offer.sha256 != offer.sha256 || old.direction != "in") {
+                if (old.offer.size != offer.size || old.offer.sha256 != offer.sha256 || old.offer.dir != offer.dir || old.direction != "in") {
                     control(Messages.message("file_cancel").put("id", offer.id)); return@synchronized
                 }
                 // Tell the sender to stop, or it would keep offering a file that can never start.
@@ -110,7 +129,7 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
     } }
     fun cancel(id: String, notifyPeer: Boolean = true) = synchronized(lock) {
         entries[id]?.let { e -> if (e.state in listOf("queued", "active")) {
-            e.state = "cancelled"; e.reason = "cancelled"; e.socket?.close(); file(e).delete(); persist(); changed()
+            e.state = "cancelled"; e.reason = "cancelled"; e.socket?.close(); ownedFile(e).delete(); persist(); changed()
             if (notifyPeer) control(Messages.message("file_cancel").put("id", id))
         } }
         lock.notifyAll()
@@ -121,7 +140,7 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
     }
     fun unpair() = synchronized(lock) {
         peer = null; acceptOffers = false
-        entries.values.forEach { it.state = "cancelled"; it.socket?.close(); file(it).delete() }
+        entries.values.forEach { it.state = "cancelled"; it.socket?.close(); ownedFile(it).delete() }
         root.listFiles()?.filter { it.extension in listOf("part", "out", "staging", "publish") }?.forEach { it.delete() }
         entries.clear(); persist(); lock.notifyAll(); changed()
     }
@@ -139,19 +158,31 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
                 val timer = watchdog.scheduleAtFixedRate({ if (System.nanoTime() - lastIo.get() > TimeUnit.SECONDS.toNanos(30)) e.socket?.close() }, 1, 1, TimeUnit.SECONDS)
                 try {
                     val cancelled = { synchronized(lock) { !alive || e.state !in listOf("active", "done") || peer != p } }
-                    if (e.direction == "out" && (!file(e).isFile || file(e).length() != e.offer.size || FileOffer.hash(file(e), cancelled) != e.offer.sha256)) throw TransferFailure("changed")
-                    val prefix = if (e.direction == "in" && e.finalName == null) FileOffer.digest(file(e), cancelled) else null
+                    if (e.direction == "out") {
+                        try {
+                            val original = source(e)
+                            if (!original.isFile || original.length() != e.offer.size || FileOffer.hash(original, cancelled) != e.offer.sha256) throw TransferFailure("changed")
+                        } catch (failure: TransferFailure) { throw failure }
+                        catch (_: Exception) { throw TransferFailure("io") }
+                    }
+                    val prefix = if (e.direction == "in" && e.finalName == null) FileOffer.digest(ownedFile(e), cancelled) else null
                     lastIo.set(System.nanoTime())
                     val socket = tls.connect(p.last ?: Address(p.hosts.first(), p.port), p.fingerprint) { s -> synchronized(lock) {
                         if (!alive || e.state != "active" || peer != p) { s.close(); error("Cancelled") }; e.socket = s
                     } }
                     socket.soTimeout = 30000
+                    if (e.direction == "in" && e.offer.dir != null) {
+                        val reason = try {
+                            if (!gate()) "io" else if (browse!!.resolve(e.offer.dir).isDirectory) null else "not_found"
+                        } catch (failure: BrowseFailure) { if (failure.reason == "not_found") "not_found" else "io" }
+                        if (reason != null) throw TransferFailure(reason)
+                    }
                     val progress: (Long) -> Unit = { n -> lastIo.set(System.nanoTime()); synchronized(lock) { e.done = n }; changed() }
-                    val name = if (e.direction == "out") FileData.send(e.offer, file(e), socket.getInputStream(), socket.getOutputStream(), cancelled, progress, checkSource = false)
+                    val name = if (e.direction == "out") FileData.send(e.offer, source(e), socket.getInputStream(), socket.getOutputStream(), cancelled, progress, checkSource = false, openSource = { source(e) })
                     else if (e.finalName != null) e.finalName!!
                     else {
-                        FileData.receive(e.offer, file(e), socket.getInputStream(), socket.getOutputStream(), cancelled, progress, prefix!!, { root.usableSpace >= e.offer.size - file(e).length() + 1024 * 1024 }) { partial, safe ->
-                            publish(partial, safe, cancelled).use { destination ->
+                        FileData.receive(e.offer, ownedFile(e), socket.getInputStream(), socket.getOutputStream(), cancelled, progress, prefix!!, { root.usableSpace >= e.offer.size - ownedFile(e).length() + 1024 * 1024 }) { partial, safe ->
+                            (if (e.offer.dir == null) publish(partial, safe, cancelled) else folderPublish!!(partial, safe, e.offer.dir, cancelled)).use { destination ->
                                 synchronized(lock) {
                                     if (cancelled()) throw TransferFailure("cancelled")
                                     destination.commit()
@@ -162,7 +193,7 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
                     }
                     synchronized(lock) {
                         if (cancelled()) throw TransferFailure("cancelled")
-                        e.finalName = name; e.done = e.offer.size; e.state = "done"; persist(); file(e).delete(); changed()
+                        e.finalName = name; e.done = e.offer.size; e.state = "done"; persist(); ownedFile(e).delete(); changed()
                     }
                     if (e.direction == "in") Frames.write(socket.getOutputStream(), Messages.message("file_done").put("id", e.offer.id).put("name", name))
                     break
@@ -173,18 +204,18 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
                                 e.socket?.let { Frames.write(it.getOutputStream(), Messages.message("file_error").put("id", e.offer.id).put("reason", failure.reason)) }
                             } catch (_: Exception) { }
                             e.state = if (failure.reason == "cancelled") "cancelled" else "failed"
-                            e.reason = failure.reason; file(e).delete(); persist(); changed()
+                            e.reason = failure.reason; ownedFile(e).delete(); persist(); changed()
                         }
                     }
                 } catch (_: IllegalArgumentException) {
-                    synchronized(lock) { if (e.state == "active") { e.state = "failed"; e.reason = "io"; file(e).delete(); persist(); changed() } }
+                    synchronized(lock) { if (e.state == "active") { e.state = "failed"; e.reason = "io"; ownedFile(e).delete(); persist(); changed() } }
                 } catch (_: Exception) { /* broken transport resumes, with the same id and partial */ }
                 finally {
                     timer.cancel(false)
                     synchronized(lock) {
                         e.socket?.close(); e.socket = null
                         // A cancel can race opening the partial; delete again after streams close.
-                        if (e.state in listOf("cancelled", "failed")) file(e).delete()
+                        if (e.state in listOf("cancelled", "failed")) ownedFile(e).delete()
                     }
                 }
                 synchronized(lock) {

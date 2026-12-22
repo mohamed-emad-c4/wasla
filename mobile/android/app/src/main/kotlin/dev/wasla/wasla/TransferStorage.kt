@@ -79,8 +79,20 @@ class TransferStorage(private val context: Context) {
             return destination(file, uri, actualName, false)
         } catch (e: Exception) { resolver.delete(uri, null, null); journal.delete(); throw e }
     }
+    fun publishFolder(file: File, requested: String, dir: String, cancelled: () -> Boolean): FilePublication =
+        FolderUploads(root, Browse(Environment.getExternalStorageDirectory()), { FileAccess(context).reason() == null }) {
+            android.media.MediaScannerConnection.scanFile(context, arrayOf(it.path), null, null)
+        }.publish(file, requested, dir, cancelled)
     @Suppress("DEPRECATION")
     fun cleanupPending(all: Boolean = false) {
+        root.listFiles()?.filter { it.extension == "folder" }?.forEach { receipt ->
+            if (all || receipt.lastModified() < System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)) try {
+                val saved = JSONObject(receipt.readText())
+                val folder = Browse(Environment.getExternalStorageDirectory()).resolve(saved.getString("dir"))
+                folder.resolve(".wasla-${receipt.nameWithoutExtension}").delete()
+            } catch (_: Exception) { }
+            if (all || receipt.lastModified() < System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)) receipt.delete()
+        }
         val cutoff = if (all) Long.MAX_VALUE else (System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)) / 1000
         resolver.query(MediaStore.setIncludePending(collection), arrayOf(MediaStore.Downloads._ID),
             "${MediaStore.Downloads.OWNER_PACKAGE_NAME}=? AND ${MediaStore.Downloads.IS_PENDING}=1 AND ${MediaStore.Downloads.DATE_ADDED}<?",

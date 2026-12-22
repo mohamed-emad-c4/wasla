@@ -18,6 +18,9 @@ class ConnectionService : Service(), SessionHost {
     private lateinit var transfers: Transfers
     private lateinit var storage: TransferStorage
     private val transferCommands = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // Listing must stay quick, so hashing files for a download has its own thread.
+    private val browseCommands = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val hashCommands = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val updatePending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val reported = mutableSetOf<String>()
@@ -58,6 +61,7 @@ class ConnectionService : Service(), SessionHost {
         storage = TransferStorage(this)
         transferCommands.execute { try { storage.cleanupPending() } catch (_: Exception) { } }
         transfers = Transfers(storage.root, tls, storage::publish, ::transfersChanged) { session?.sendControl(it) }
+        transfers.configureBrowse(Browse(Environment.getExternalStorageDirectory()), { FileAccess(this).reason() == null }, storage::publishFolder)
         instance = this
         session = Session(this, tls, Build.MODEL)
         connectivity.registerDefaultNetworkCallback(callback)
@@ -109,6 +113,43 @@ class ConnectionService : Service(), SessionHost {
         "transfers" to transfers.snapshot(),
         "batteryExempt" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
     private fun publish() { sink?.success(snapshot()); lastError = null }
+    fun browsingDisabled() { transfers.cancelBrowse() }
+    override fun browseMessage(message: org.json.JSONObject) {
+        val peer = saved()?.id ?: return
+        browseCommands.execute {
+            if (saved()?.id != peer) return@execute
+            val req = message.optString("req")
+            try {
+                require(java.util.UUID.fromString(req).toString() == req)
+                FileAccess(this).reason()?.let { throw BrowseFailure(it) }
+                val browse = Browse(Environment.getExternalStorageDirectory())
+                if (message.getString("type") == "fs_list") browse.listing(req, message.getString("path")).forEach { send(it) }
+                else {
+                    val paths = message.getJSONArray("paths")
+                    val sources = browse.expand((0 until paths.length()).map { paths.getString(it) })
+                    // Answer now: hashing large files takes longer than the Mac waits.
+                    send(Messages.message("fs_queued").put("req", req).put("count", sources.size))
+                    sources.forEach { source -> hashCommands.execute { queueBrowsed(peer, browse, source) } }
+                }
+            } catch (e: Exception) {
+                send(Messages.message("fs_error").put("req", req).put("reason", if (e is BrowseFailure) e.reason else "io"))
+            }
+        }
+    }
+    private fun queueBrowsed(peer: String, browse: Browse, source: Browse.Source) {
+        if (saved()?.id != peer || FileAccess(this).reason() != null) return
+        val id = java.util.UUID.randomUUID().toString()
+        val name = source.path.substringAfterLast('/')
+        try {
+            var offer: FileOffer
+            var failed = false
+            try {
+                val file = browse.resolve(source.path)
+                offer = FileOffer(id, name, file.length(), FileOffer.hash(file), source.dir)
+            } catch (_: Exception) { offer = FileOffer(id, name, 0, "0".repeat(64), source.dir); failed = true }
+            if (saved()?.id == peer) transfers.enqueueBrowse(offer, source.path, failed)
+        } catch (_: Exception) { /* The service is stopping. */ }
+    }
     override fun fileMessage(message: org.json.JSONObject) { transfers.message(message) }
     override fun dataPeer(peer: Pairing?) { transferCommands.execute { transfers.connected(peer) } }
     fun queue(offer: FileOffer, latch: java.util.concurrent.CountDownLatch, failure: (Exception) -> Unit) {
@@ -152,7 +193,7 @@ class ConnectionService : Service(), SessionHost {
             }
             all.filter { it["state"] in listOf("done", "failed", "cancelled") }.forEach { item ->
                 val id = item["id"] as String
-                if (reported.add(id)) manager.notify(transferNotificationId(id),
+                if (reported.add(id) && !(item["browse"] == true && item["state"] == "done")) manager.notify(transferNotificationId(id),
                     Notification.Builder(this, "connection").setSmallIcon(R.drawable.ic_connection)
                         .setContentTitle(item["name"] as String).setContentText("${item["state"]}${item["reason"]?.let { ": $it" } ?: ""}")
                         .setAutoCancel(true).setContentIntent(downloadsIntent()).build())
@@ -195,6 +236,8 @@ class ConnectionService : Service(), SessionHost {
         connectivity.unregisterNetworkCallback(callback)
         discovery.close(); session?.close(); session = null
         transferCommands.shutdown()
+        browseCommands.shutdownNow()
+        hashCommands.shutdownNow()
         transfers.close()
         if (heartbeatWakeLock.isHeld) heartbeatWakeLock.release()
         if (transferWakeLock.isHeld) transferWakeLock.release()
