@@ -53,6 +53,7 @@ final class FileTransfers: @unchecked Sendable {
     private let control: @Sendable (Message) -> Void
     private var connected = false
     private var entries: [Transfer] = []
+    private var folders: [String: String] = [:]
     private var sources: [String: URL] = [:]
     private var offers: [String: Message] = [:]
     private var sessions: [String: Session] = [:]
@@ -108,12 +109,13 @@ final class FileTransfers: @unchecked Sendable {
     }
     private func state(_ id: String, _ value: TransferState) { if let i = index(id) { entries[i].state = value }; publish() }
     private func progress(_ id: String, _ done: Int64) { if let i = index(id) { entries[i].done = done }; publish(force: false) }
+    func clearFinished() { queue.async { self.entries.removeAll { switch $0.state { case .done, .failed, .cancelled: return true; default: return false } }; self.publish() } }
     func connection(_ value: Bool) { queue.async { self.connected = value
         if !value { for i in self.entries.indices where self.entries[i].direction == .outgoing && self.entries[i].state == .active && self.sessions[self.entries[i].id] == nil { self.entries[i].state = .queued }; self.publish() }
         if value { self.offerNext() } } }
-    func enqueue(_ urls: [URL]) { queue.async {
+    func enqueue(_ urls: [URL], dir: String? = nil) { queue.async {
         for url in urls {
-            let id = UUID().uuidString.lowercased()
+            let id = UUID().uuidString.lowercased(); self.folders[id] = dir
             self.entries.append(Transfer(id: id, name: FileNames.sanitize(url.lastPathComponent), direction: .outgoing, total: 0, done: 0, state: .queued))
             if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                 self.entries[self.entries.count - 1].state = .failed(reason: "Directories are not supported")
@@ -142,7 +144,7 @@ final class FileTransfers: @unchecked Sendable {
             let (size, sha) = try hash(url)
             guard size <= 1 << 50 else { throw WireError.invalid }
             if let previous = offers[item.id], previous.size != size || previous.sha256 != sha { fail(item.id, "changed"); return }
-            let offer = Message("file_offer", name: item.name, id: item.id, size: size, sha256: sha)
+            let offer = Message("file_offer", name: item.name, id: item.id, size: size, sha256: sha, dir: folders[item.id])
             offers[item.id] = offer
             if let i = index(item.id) { entries[i].total = size; entries[i].state = .active }
             publish(); control(offer)
@@ -189,6 +191,9 @@ final class FileTransfers: @unchecked Sendable {
     private func validID(_ id: String) -> Bool { UUID(uuidString: id)?.uuidString.lowercased() == id }
     func accept(_ message: Message, connection: NWConnection, close: @escaping @Sendable () -> Void) { queue.async {
         guard let id = message.id, self.validID(id) else { close(); return }
+        if message.type == "file_error" {
+            if self.offers[id] != nil, self.sources[id] != nil { self.fail(id, message.reason ?? "io") }; close(); return
+        }
         if message.type == "file_done" {
             if self.offers[id] != nil, let i = self.index(id), self.entries[i].direction == .outgoing, [.active, .queued].contains(self.entries[i].state) {
                 self.finishSession(id); self.entries[i].done = self.entries[i].total; self.sources[id] = nil; self.state(id, .done); self.offerNext()
@@ -223,15 +228,16 @@ final class FileTransfers: @unchecked Sendable {
     private func receiveOffer(_ m: Message, _ id: String, _ s: Session) {
         guard let size = m.size, (0...(Int64(1) << 50)).contains(size), let sha = m.sha256, sha.count == 64, sha.allSatisfy({ "0123456789abcdef".contains($0) }), let name = m.name else { finishSession(id); return }
         if let r = receipts[id] {
-            guard r.offer.size == size, r.offer.sha256 == sha else { error(id, s, "changed"); return }
+            guard r.offer.size == size, r.offer.sha256 == sha, r.offer.dir == m.dir else { error(id, s, "changed"); return }
             send(Message("file_done", name: r.path.lastPathComponent, id: id), id, s) { self.finishSession(id) }; return
         }
         if let i = index(id), entries[i].state == .cancelled { error(id, s, "cancelled"); return }
         let entry = Transfer(id: id, name: FileNames.sanitize(name), direction: .incoming, total: size, done: 0, state: .active)
         if let i = index(id) { entries[i] = entry } else { entries.append(entry) }; publish()
         do {
+            let folder = try FileNames.openFolder(downloads, dir: m.dir); Darwin.close(folder)
             let previous = (try? Data(contentsOf: manifest(id))).flatMap { try? JSONDecoder().decode(Message.self, from: $0) }
-            if previous?.size != size || previous?.sha256 != sha { deletePartial(id) }
+            if previous?.size != size || previous?.sha256 != sha || previous?.dir != m.dir { deletePartial(id) }
             if !FileManager.default.fileExists(atPath: partial(id).path) {
                 guard FileManager.default.createFile(atPath: partial(id).path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw WireError.invalid }
             }
@@ -269,12 +275,15 @@ final class FileTransfers: @unchecked Sendable {
             guard let i = index(id), let offer = offers[id] else { throw WireError.invalid }
             let name = entries[i].name, ext = (name as NSString).pathExtension
             let stem = ext.isEmpty ? name : String(name.dropLast(ext.count + 1))
+            let folder = try FileNames.openFolder(downloads, dir: offer.dir)
+            defer { Darwin.close(folder) }
+            let parent = try FileNames.folderURL(downloads, dir: offer.dir)
             var n = 0; var target: URL
             while true {
                 let suffix = n == 0 ? "" : " (\(n))"
-                target = downloads.appendingPathComponent(stem + suffix + (ext.isEmpty ? "" : "." + ext))
+                target = parent.appendingPathComponent(stem + suffix + (ext.isEmpty ? "" : "." + ext))
                 // RENAME_EXCL atomically publishes on the same volume and never replaces a destination.
-                if renamex_np(partial(id).path, target.path, UInt32(RENAME_EXCL)) == 0 { break }
+                if renameatx_np(AT_FDCWD, partial(id).path, folder, target.lastPathComponent, UInt32(RENAME_EXCL)) == 0 { break }
                 if errno == EEXIST { n += 1; continue }
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
             }
@@ -325,5 +334,34 @@ final class FileTransfers: @unchecked Sendable {
             else if m.type == "file_error" { self.fail(id, m.reason ?? "io") }
             else { self.disconnectedLocked(id, s) }
         } }
+    }
+}
+
+
+extension FileNames {
+    static func components(_ dir: String?) throws -> [String] {
+        guard let dir, !dir.isEmpty else { return [] }
+        let parts = dir.components(separatedBy: "/")
+        guard !parts.contains("."), !parts.contains("..") else { throw WireError.invalid }
+        return parts.map(sanitize)
+    }
+    static func folderURL(_ root: URL, dir: String?) throws -> URL {
+        try components(dir).reduce(root) { $0.appendingPathComponent($1, isDirectory: true) }
+    }
+    static func openFolder(_ root: URL, dir: String?) throws -> Int32 {
+        let parts = try components(dir)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        // The root itself may be a link the user made (a moved Downloads folder).
+        var fd = open(root.path, O_RDONLY | O_DIRECTORY)
+        guard fd >= 0 else { throw WireError.invalid }
+        do {
+            for part in parts {
+                if mkdirat(fd, part, 0o755) != 0 && errno != EEXIST { throw WireError.invalid }
+                let next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+                guard next >= 0 else { throw WireError.invalid }
+                Darwin.close(fd); fd = next
+            }
+            return fd
+        } catch { Darwin.close(fd); throw error }
     }
 }

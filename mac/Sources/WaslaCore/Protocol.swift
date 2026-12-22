@@ -11,9 +11,10 @@ public struct Message: Codable, Sendable, Equatable {
     public var reason: String?
     public var size: Int64?
     public var sha256: String?
+    public var dir: String?
     public var offset: Int64?
-    public init(_ type: String, v: Int? = nil, name: String? = nil, code: String? = nil, id: String? = nil, reason: String? = nil, size: Int64? = nil, sha256: String? = nil, offset: Int64? = nil) {
-        self.type = type; self.v = v; self.name = name; self.code = code; self.id = id; self.reason = reason; self.size = size; self.sha256 = sha256; self.offset = offset
+    public init(_ type: String, v: Int? = nil, name: String? = nil, code: String? = nil, id: String? = nil, reason: String? = nil, size: Int64? = nil, sha256: String? = nil, offset: Int64? = nil, dir: String? = nil) {
+        self.type = type; self.v = v; self.name = name; self.code = code; self.id = id; self.reason = reason; self.size = size; self.sha256 = sha256; self.offset = offset; self.dir = dir
     }
 }
 public enum Framing {

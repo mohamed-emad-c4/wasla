@@ -1,6 +1,7 @@
 import Foundation
 
-public struct PhoneNotification: Sendable, Equatable {
+public struct PhoneNotification: Sendable, Equatable, Identifiable {
+    public var id: String { key }
     public let key, pkg, app, title, text: String
     public let time: Int64
     public let canReply: Bool
@@ -41,6 +42,8 @@ struct NotificationState {
     private var dismissLater: Set<String> = []
     private var icons: [String: Data] = [:]
 
+    var list: [PhoneNotification] { known.values.sorted { $0.time == $1.time ? $0.key < $1.key : $0.time > $1.time } }
+
     mutating func receive(_ m: NotificationWire) -> (events: [PhoneEvent], replies: [NotificationWire]) {
         switch m.type {
         case "notif_icon":
@@ -51,7 +54,7 @@ struct NotificationState {
             guard let key = m.key, let pkg = m.pkg, let app = m.app, let title = m.title, let text = m.text else { break }
             let n = PhoneNotification(key: key, pkg: pkg, app: app, title: title, text: text, time: m.time ?? 0, canReply: m.canReply ?? false, quiet: m.quiet ?? false, icon: icons[pkg])
             // A replay of what is already shown must not bring it up again.
-            if let old = known[key], old.title == title, old.text == text, old.canReply == n.canReply, n.quiet { break }
+            if let old = known[key], old.title == title, old.text == text, old.canReply == n.canReply, n.quiet { known[key] = n; break }
             known[key] = n
             return ([.show(n)], [])
         case "notif_removed":

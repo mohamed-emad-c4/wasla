@@ -29,10 +29,29 @@ public final class Server: @unchecked Sendable {
     private var files: FileTransfers!
     /// Thread-safe snapshot. transferUpdate delivers changes on the file queue; UI callers hop to MainActor.
     public var transfers: [Transfer] { files.transfers }
-    public func send(urls: [URL]) { files.enqueue(urls) }
+    public func send(urls: [URL], toFolder dir: String? = nil) { files.enqueue(urls, dir: dir) }
+    public func clearFinishedTransfers() { files.clearFinished() }
+    private var browsing = BrowseState()
+    /// Completion runs on the internal serial server queue; UI callers hop to MainActor.
+    public func listFiles(path: String, completion: @escaping @Sendable (Result<FileListing, BrowseError>) -> Void) { queue.async {
+        guard let id = self.active else { completion(.failure(.notConnected)); return }
+        self.sendBrowse(self.browsing.list(path, completion: completion), to: id)
+    } }
+    /// Completion runs on the internal serial server queue. Split requests complete once with their total count.
+    public func download(paths: [String], completion: @escaping @Sendable (Result<Int, BrowseError>) -> Void) { queue.async {
+        guard let id = self.active else { completion(.failure(.notConnected)); return }
+        for wire in self.browsing.download(paths, completion: completion) { self.sendBrowse(wire, to: id) }
+    } }
+    private func sendBrowse(_ wire: BrowseWire?, to id: UUID) {
+        guard let wire, let data = try? JSONEncoder().encode(wire), let frame = try? Framing.wrap(data) else { return }
+        connections[id]?.connection.send(content: frame, completion: .contentProcessed { [weak self] error in
+            if error != nil, let self { self.queue.async { self.drop(id) } }
+        })
+    }
     public func cancel(id: String) { files.cancel(id) }
     public func cancel(_ id: String) { cancel(id: id) }
     private var notifications = NotificationState()
+    private var notificationListHandler: (@Sendable ([PhoneNotification]) -> Void)?
     private var notificationHandler: (@Sendable (PhoneEvent) -> Void)?
     private let update: @Sendable (ServerStatus) -> Void
     private struct Link {
@@ -68,9 +87,11 @@ public final class Server: @unchecked Sendable {
         self.timer?.cancel(); self.timer = nil; self.listener?.cancel(); self.listener = nil
         for id in Array(self.connections.keys) { self.drop(id) }
     } }
+    /// Delivers an initial snapshot and every change on the internal serial server queue.
+    public func onNotificationList(_ handler: @escaping @Sendable ([PhoneNotification]) -> Void) { queue.async { self.notificationListHandler = handler; handler(self.notifications.list) } }
     public func onNotification(_ handler: @escaping @Sendable (PhoneEvent) -> Void) { queue.async { self.notificationHandler = handler } }
     public func dismissNotification(_ key: String) { queue.async {
-        if let message = self.notifications.dismiss(key, connected: self.active != nil) { self.sendNotification(message) }
+        if let message = self.notifications.dismiss(key, connected: self.active != nil) { self.sendNotification(message) }; self.notificationListHandler?(self.notifications.list)
     } }
     public func replyNotification(_ key: String, text: String) { queue.async {
         let result = self.notifications.reply(key, text: text, connected: self.active != nil)
@@ -81,7 +102,7 @@ public final class Server: @unchecked Sendable {
         guard let id = active, let data = try? JSONEncoder().encode(message), let frame = try? Framing.wrap(data) else { return }
         connections[id]?.connection.send(content: frame, completion: .contentProcessed { [weak self] error in if error != nil { self?.drop(id) } })
     }
-    private func clearNotifications() { notificationHandler?(notifications.reset()) }
+    private func clearNotifications() { notificationHandler?(notifications.reset()); notificationListHandler?(notifications.list) }
     public func recover() { queue.async { self.restart() } }
     public func forget() { queue.async {
         if let id = self.active { self.send(Message("unpair"), to: id, close: true) }
@@ -89,7 +110,7 @@ public final class Server: @unchecked Sendable {
         for id in Array(self.connections.keys) where self.connections[id]?.data == true { self.drop(id) }
         self.pairing.forget(); self.clearNotifications()
         do { try self.persist(); try self.pairing.refresh() } catch { self.listener?.cancel(); self.listener = nil }
-        self.active = nil; self.publish()
+        self.active = nil; self.browsing.disconnect(); self.publish()
     } }
     private func persist() throws {
         let url = identity.directory.appendingPathComponent("peer.json")
@@ -170,7 +191,7 @@ public final class Server: @unchecked Sendable {
         guard let link = connections[id], !link.closing, let fp = link.fingerprint else { return }
         connections[id]?.received = Date()
         if !link.authenticated {
-            if ["file_offer", "file_get", "file_done"].contains(m.type) {
+            if ["file_offer", "file_get", "file_done", "file_error"].contains(m.type) {
                 guard pairing.peer?.fingerprint == fp, connections.values.filter({ $0.data }).count < 4 else { drop(id); return }
                 connections[id]?.data = true; connections[id]?.authenticated = true
                 files.accept(m, connection: link.connection) { [weak self] in
@@ -187,6 +208,8 @@ public final class Server: @unchecked Sendable {
             active = id; connections[id]?.authenticated = true
             send(Message("welcome", v: 1, name: name, id: identity.id), to: id); files.connection(true); publish(); return
         }
+        guard id == active, !link.data, pairing.peer?.fingerprint == fp else { return }
+        if m.type.hasPrefix("fs_"), let wire = try? JSONDecoder().decode(BrowseWire.self, from: data) { browsing.receive(wire); return }
         switch m.type {
         case "ping": send(Message("pong"), to: id)
         case "file_cancel": if let transfer = m.id { files.cancel(transfer, notify: false) }
@@ -199,6 +222,7 @@ public final class Server: @unchecked Sendable {
         default:
             guard m.type.hasPrefix("notif_"), id == active, let wire = try? JSONDecoder().decode(NotificationWire.self, from: data) else { break }
             let result = notifications.receive(wire)
+            notificationListHandler?(notifications.list)
             result.events.forEach { notificationHandler?($0) }
             result.replies.forEach { sendNotification($0) }
         }
@@ -211,10 +235,10 @@ public final class Server: @unchecked Sendable {
     private func drop(_ id: UUID) {
         let c = connections.removeValue(forKey: id); c?.connection.cancel()
         if let c, c.data { files.disconnected(c.connection) }
-        if active == id { active = nil; files.connection(false); publish() }
+        if active == id { active = nil; browsing.disconnect(); files.connection(false); publish() }
     }
     private func tick() {
-        let now = Date(); files.tick()
+        let now = Date(); files.tick(); browsing.tick(now)
         for (id, link) in connections where !link.data && now.timeIntervalSince(link.authenticated ? link.received : link.created) >= (link.authenticated ? 25 : 10) { drop(id) }
         if pairing.peer == nil && (pairing.code == nil || now >= pairing.expires) { try? pairing.refresh(now: now); publish() }
     }

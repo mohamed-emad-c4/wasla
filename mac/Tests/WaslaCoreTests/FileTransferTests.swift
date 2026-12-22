@@ -108,6 +108,14 @@ extension CoreTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: downloads.appendingPathComponent("bad.bin").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("server/transfers/" + badID + ".part").path))
 
+        let nestedID = UUID().uuidString.lowercased()
+        let nested = try await client(); defer { nested.connection.cancel() }
+        let nestedAccept = try await nested.exchange(Message("file_offer", name: "empty.txt", id: nestedID, size: 0, sha256: digest(Data()), dir: " .Photos /a:b"))
+        XCTAssertEqual(nestedAccept.type, "file_accept")
+        let nestedDone = try await nested.message()
+        XCTAssertEqual(nestedDone.type, "file_done")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: downloads.appendingPathComponent("Photos/ab/empty.txt").path))
+
         let unknown = Client(identity: try Identity(directory: root.appendingPathComponent("unknown")), uri: qr)
         defer { unknown.connection.cancel() }; try await unknown.start()
         do { _ = try await unknown.exchange(emptyOffer); XCTFail("Unpaired data connection accepted") } catch { }
@@ -115,8 +123,9 @@ extension CoreTests {
         XCTAssertEqual(response7, "pong")
 
         let outgoing = root.appendingPathComponent("outgoing.bin"); try bytes.write(to: outgoing)
-        server.send(urls: [outgoing])
+        server.send(urls: [outgoing], toFolder: "Photos")
         let outOffer = try await control.message()
+        XCTAssertEqual(outOffer.dir, "Photos")
         XCTAssertEqual(outOffer.type, "file_offer"); XCTAssertEqual(outOffer.sha256, digest(bytes))
         let sender = try await client(); defer { sender.connection.cancel() }
         let outID = try XCTUnwrap(outOffer.id)
