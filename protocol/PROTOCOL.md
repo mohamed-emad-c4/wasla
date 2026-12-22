@@ -205,6 +205,8 @@ All on the control connection, after `welcome`. A receiver ignores a type it doe
 | `link_open` | either | `url` (http or https only, at most 8000 chars) |
 | `media_state` | phone → Mac, after `welcome` and on change | `available`, `playing` (bool), `title`, `artist`, `app` (strings, 200) |
 | `media_cmd` | Mac → phone | `action`: `play_pause` \| `next` \| `previous` \| `volume_up` \| `volume_down` |
+| `app_icons` | Mac → phone | `pkgs`: 1..20 package names whose icon the Mac wants (the "Phone apps" page) |
+| `app_icon` | phone → Mac | `pkg`, `icon` (base64 PNG, at most 48000 characters, empty if the app has none). One for every name asked; the Mac asks for the next batch after the last one, and keeps the icons on disk |
 | `photos_list` | Mac → phone | `req`, `limit` (1..60); for a later page also `before` (ms) and `beforeId`: the `time` and `id` of the last item received |
 | `photos` | phone → Mac | `req`, `items`: `{id, path, size, time}`, newest first (by `time`, then `id`); `more` (bool): older photos exist. Or `reason`: `not_allowed` \| `disabled` \| `io` |
 | `photo_thumb` | Mac → phone | `req`, `id` |

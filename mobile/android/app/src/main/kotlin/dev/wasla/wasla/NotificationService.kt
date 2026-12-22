@@ -6,10 +6,6 @@ import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.util.Base64
-import java.io.ByteArrayOutputStream
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -67,18 +63,7 @@ class NotificationService : NotificationListenerService() {
         send(message)
     }
 
-    private fun icon(pkg: String): String? = try {
-        val drawable = packageManager.getApplicationIcon(pkg)
-        // A smaller size is the fallback for a detailed icon that would not fit.
-        sequenceOf(128, 64).map { size ->
-            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            drawable.setBounds(0, 0, size, size)
-            drawable.draw(Canvas(bitmap))
-            val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-            bitmap.recycle()
-            Base64.encodeToString(bytes, Base64.NO_WRAP)
-        }.firstOrNull { it.length <= 48_000 }
-    } catch (_: Exception) { null }
+    private fun icon(pkg: String): String? = AppIconPng.of(packageManager, pkg, 128, 64)
 
     private fun current(): List<StatusBarNotification> = try { activeNotifications?.toList() ?: emptyList() } catch (_: SecurityException) { emptyList() }
 

@@ -80,6 +80,7 @@ class ConnectionService : Service(), SessionHost {
         features.add(AutoPhotosFeature(this))
         features.add(CallsFeature(this))
         features.add(SmsFeature(this))
+        features.add(AppIconsFeature(this))
         features.add(PhoneStatus(this))
         features.add(FindPhone(this))
     }

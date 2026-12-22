@@ -11,6 +11,9 @@ import WaslaCore
     private(set) var needsPairing = false
     private(set) var open: Set<Kind> = []
     private(set) var apps: [Scrcpy.App] = []
+    private(set) var icons: [String: NSImage] = [:]
+    @ObservationIgnored private var iconStore = AppIcons(folder: URL.applicationSupportDirectory.appendingPathComponent("Wasla/app-icons"))
+    @ObservationIgnored private var iconBatch = 0
     var frontCamera = false
     var microphone = true
     var hearMicrophone = false { didSet { audio.muted = !hearMicrophone } }
@@ -20,6 +23,10 @@ import WaslaCore
     init(server: Server) {
         self.server = server
         audio.muted = true
+        server.onFeatureMessage { [weak self] type, data in
+            guard type == "app_icon", let wire = try? JSONDecoder().decode(AppIconWire.self, from: data) else { return }
+            Task { @MainActor in self?.receive(wire) }
+        }
     }
 
     static func adb() -> String? {
@@ -86,14 +93,39 @@ import WaslaCore
     }
     func closeAll() { windows.values.forEach { $0.close() } }
 
-    func loadApps() {
+    func loadApps(allIcons: Bool = false) {
         withPhone("Reading the list of apps…") { [weak self] adb, serial, file in
             do {
                 let found = try await Task.detached { try ScrcpySession.apps(adb: adb, serial: serial, server: file) }.value
                 self?.apps = found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                 self?.message = ""
+                self?.loadIcons(all: allIcons)
             } catch { self?.message = error.localizedDescription }
         }
+    }
+
+    /// Shows what is on disk, then asks the phone for the rest over Wasla's own connection.
+    func loadIcons(all: Bool = false) {
+        for app in apps where icons[app.package] == nil {
+            if let data = iconStore.cached(app.package) { icons[app.package] = NSImage(data: data) }
+        }
+        iconStore.want(apps.map(\.package), all: all)
+        requestIcons()
+    }
+    private func requestIcons() {
+        let names = iconStore.nextBatch()
+        guard !names.isEmpty else { return }
+        iconBatch += 1
+        let batch = iconBatch
+        server.sendFeature(AppIconsRequest(pkgs: names))
+        Task {
+            try? await Task.sleep(for: .seconds(20))
+            if iconBatch == batch { iconStore.stop() }
+        }
+    }
+    private func receive(_ wire: AppIconWire) {
+        if let data = iconStore.receive(pkg: wire.pkg, icon: wire.icon) { icons[wire.pkg] = NSImage(data: data) }
+        requestIcons()
     }
 
     func pair(address: String, code: String) {
@@ -303,7 +335,7 @@ struct AppsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             PageHeader(symbol: "square.grid.2x2", title: "Phone apps", subtitle: "Each app opens in its own window. The phone's screen stays as it is.") {
-                Button("Refresh", systemImage: "arrow.clockwise") { mirror.loadApps() }.buttonStyle(.pill).disabled(!connected || mirror.busy)
+                Button("Refresh", systemImage: "arrow.clockwise") { mirror.loadApps(allIcons: true) }.buttonStyle(.pill).disabled(!connected || mirror.busy)
             }
             MirrorStatus(mirror: mirror)
             SearchField(prompt: "Search apps", text: $search)
@@ -311,9 +343,14 @@ struct AppsView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 14) {
                     ForEach(mirror.apps.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.package.localizedCaseInsensitiveContains(search) }) { app in
                         VStack(spacing: 8) {
-                            Text(String(app.name.prefix(1)).uppercased()).font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
-                                .frame(width: 52, height: 52).background(Theme.tint(app.package), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                                .accessibilityHidden(true)
+                            Group {
+                                if let icon = mirror.icons[app.package] {
+                                    Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
+                                } else {
+                                    Text(String(app.name.prefix(1)).uppercased()).font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
+                                        .frame(width: 52, height: 52).background(Theme.tint(app.package), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                }
+                            }.frame(width: 52, height: 52).accessibilityHidden(true)
                             Text(app.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                             Text(app.package).font(.system(size: 10.5)).foregroundStyle(Theme.mute).lineLimit(1).truncationMode(.middle)
                             HStack(spacing: 6) {
@@ -324,7 +361,7 @@ struct AppsView: View {
                     }
                 }.padding(2)
             }
-        }.onAppear { if connected && mirror.apps.isEmpty { mirror.loadApps() } }
+        }.onAppear { if connected { if mirror.apps.isEmpty { mirror.loadApps() } else { mirror.loadIcons() } } }
     }
 }
 
