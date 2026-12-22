@@ -1,5 +1,31 @@
 import Foundation
 import WaslaCore
+/// Walks the phone's whole gallery the way the Mac window does, then reports what arrived.
+final class GalleryWalk: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pages = PhotoPages()
+    private var queue = ThumbQueue()
+    private var thumbnails = Set<Int64>()
+    private var count = 0
+    private var reported = false
+    var server: Server?
+    func start() { lock.withLock { server?.sendFeature(pages.restart(UUID().uuidString.lowercased())) } }
+    func receive(_ type: String, _ data: Data) {
+        lock.lock(); defer { lock.unlock() }
+        if type == "photos", let list = try? JSONDecoder().decode(PhotoListWire.self, from: data), pages.receive(list) {
+            count += 1
+            for item in pages.items where !thumbnails.contains(item.id) { request(queue.want(item.id)) }
+            if let next = pages.next() { server?.sendFeature(next) }
+        } else if type == "photo_thumbnail", let thumb = try? JSONDecoder().decode(PhotoThumbWire.self, from: data) {
+            thumbnails.insert(thumb.id); request(queue.received(thumb.id))
+        }
+        if !reported && count > 0 && !pages.more && !pages.loading && thumbnails.count == pages.items.count {
+            reported = true
+            try? FileHandle.standardOutput.write(contentsOf: Data("PHOTOS \(pages.items.count) PAGES \(count) THUMBS \(thumbnails.count)\n".utf8))
+        }
+    }
+    private func request(_ ids: [Int64]) { for id in ids { server?.sendFeature(PhotoRequest(type: "photo_thumb", req: pages.request, id: id)) } }
+}
 final class Output: @unchecked Sendable {
     private let lock = NSLock()
     private var printed = false
@@ -41,9 +67,11 @@ var directory: URL?, downloads = FileManager.default.homeDirectoryForCurrentUser
 var sends: [URL] = []
 var lists: [String] = [], gets: [String] = []
 var targeted: [(String, URL)] = []
+var photos = false
 var i = 1
 var valid = true
 while i < args.count {
+    if args[i] == "--photos" { photos = true; i += 1; continue }
     guard i + 1 < args.count else { break }
     let value = URL(fileURLWithPath: args[i + 1])
     switch args[i] {
@@ -60,12 +88,19 @@ while i < args.count {
     i += 2
 }
 guard let directory, valid, i == args.count else {
-    try? FileHandle.standardError.write(contentsOf: Data("Usage: wasla-devserver --state-dir DIR [--downloads DIR] [--send FILE] [--list PATH] [--get PATH] [--send-to DIR FILE]...\n".utf8)); exit(2)
+    try? FileHandle.standardError.write(contentsOf: Data("Usage: wasla-devserver --state-dir DIR [--downloads DIR] [--send FILE] [--list PATH] [--get PATH] [--send-to DIR FILE]... [--photos]\n".utf8)); exit(2)
 }
 do {
     let output = Output()
     let server = try Server(directory: directory, loopbackQR: true, downloads: downloads, transferUpdate: output.transfers, update: output.receive)
     output.server = server; output.lists = lists; output.gets = gets
+    let gallery = GalleryWalk(); gallery.server = server
+    if photos {
+        server.onFeatureMessage { type, data in
+            // The interop phone says when it is ready to answer.
+            if type == "status" { gallery.start() } else { gallery.receive(type, data) }
+        }
+    }
     server.send(urls: sends)
     for (dir, url) in targeted { server.send(urls: [url], toFolder: dir) }
     server.start(); withExtendedLifetime(server) { dispatchMain() }

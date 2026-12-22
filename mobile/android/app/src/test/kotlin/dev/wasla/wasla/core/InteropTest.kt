@@ -8,6 +8,62 @@ import java.security.KeyStore
 import javax.net.ssl.KeyManagerFactory
 
 class InteropTest {
+    /** A phone with more photos than two pages, answering the Mac's gallery walk. Run with `--photos`. */
+    @Test fun galleryPages() {
+        val uri = System.getenv("WASLA_INTEROP_GALLERY_URI")
+        assumeTrue("WASLA_INTEROP_GALLERY_URI is not set", !uri.isNullOrBlank())
+        val peer = Pairing.parse(uri!!)
+        val directory = Files.createTempDirectory("wasla-gallery").toFile()
+        try {
+            val tls = TlsClient(testKeys(directory))
+            val socket = tls.connect(Address(peer.hosts.first(), peer.port), peer.fingerprint) { }
+            socket.use {
+                Frames.write(socket.outputStream, Messages.hello("Wasla JVM gallery", peer.code))
+                assertEquals("welcome", Frames.read(socket.inputStream).getString("type"))
+                Frames.write(socket.outputStream, Messages.message("status").put("battery", 50).put("charging", false))
+                // 150 photos, several sharing a second so that paging has to use the id as well.
+                val photos = (150 downTo 1).map { id -> id.toLong() to (1_700_000_000L + id / 7) * 1000 }
+                val data = java.util.Base64.getEncoder().encodeToString(ByteArray(36_000).also { java.util.Random(1).nextBytes(it) })
+                var thumbnails = 0
+                socket.soTimeout = 30000
+                while (thumbnails < photos.size) {
+                    val m = Frames.read(socket.inputStream)
+                    when (m.getString("type")) {
+                        "photos_list" -> {
+                            val page = PhotoPage.of(m)
+                            val older = page.arguments?.let { a -> photos.filter { (id, time) ->
+                                time / 1000 < a[0].toLong() || (time / 1000 == a[1].toLong() && id < a[2].toLong()) } } ?: photos
+                            val items = org.json.JSONArray()
+                            older.take(page.limit).forEach { (id, time) -> items.put(org.json.JSONObject().put("id", id).put("path", "DCIM/$id.jpg").put("size", 1).put("time", time)) }
+                            Frames.write(socket.outputStream, Messages.message("photos").put("req", m.getString("req")).put("items", items).put("more", older.size > page.limit))
+                        }
+                        "photo_thumb" -> {
+                            Frames.write(socket.outputStream, Messages.message("photo_thumbnail").put("req", m.getString("req")).put("id", m.getLong("id")).put("data", data))
+                            thumbnails++
+                        }
+                        "ping" -> Frames.write(socket.outputStream, Messages.message("pong"))
+                    }
+                }
+                Frames.write(socket.outputStream, Messages.message("ping"))
+                while (Frames.read(socket.inputStream).getString("type") != "pong") { }
+                // Let the Mac read everything before the socket closes.
+                Thread.sleep(2000)
+            }
+        } finally { directory.deleteRecursively() }
+    }
+
+    private fun testKeys(directory: java.io.File): javax.net.ssl.KeyManager {
+        val file = directory.resolve("client.p12")
+        val keytool = java.io.File(System.getProperty("java.home"), "bin/keytool").absolutePath
+        val process = ProcessBuilder(keytool, "-genkeypair", "-alias", "wasla", "-keyalg", "EC", "-groupname", "secp256r1", "-sigalg", "SHA256withECDSA",
+            "-dname", "CN=Wasla Interop", "-validity", "365", "-storetype", "PKCS12", "-keystore", file.path, "-storepass", "interop-pass", "-keypass", "interop-pass", "-noprompt")
+            .redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+        assertEquals(output, 0, process.waitFor())
+        val store = KeyStore.getInstance("PKCS12").apply { file.inputStream().use { load(it, "interop-pass".toCharArray()) } }
+        return KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, "interop-pass".toCharArray()) }.keyManagers.first()
+    }
+
     @Test fun pairPingReconnect() {
         val uri = System.getenv("WASLA_INTEROP_URI")
         assumeTrue("WASLA_INTEROP_URI is not set", !uri.isNullOrBlank())

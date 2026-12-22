@@ -4,47 +4,59 @@ import WaslaCore
 
 /// The newest photos on the phone, with thumbnails; downloads go through the file browsing path.
 @MainActor @Observable final class Gallery {
-    private(set) var items: [PhotoItem] = []
+    private var pages = PhotoPages()
+    var items: [PhotoItem] { pages.items }
+    var more: Bool { pages.more }
+    var loading: Bool { pages.loading }
     private(set) var thumbnails: [Int64: NSImage] = [:]
-    private(set) var loading = false
     private(set) var message = ""
     var selection = Set<Int64>()
+    @ObservationIgnored private var queue = ThumbQueue()
     private let server: Server
-    private var request = ""
     init(server: Server) {
         self.server = server
         server.onFeatureMessage { [weak self] type, data in
             if type == "photos", let list = try? JSONDecoder().decode(PhotoListWire.self, from: data) { Task { @MainActor in self?.receive(list) } }
-            else if type == "photo_thumbnail", let thumb = try? JSONDecoder().decode(PhotoThumbWire.self, from: data) {
-                Task { @MainActor in
-                    guard let self, thumb.req == self.request, let bytes = Data(base64Encoded: thumb.data), let image = NSImage(data: bytes) else { return }
-                    self.thumbnails[thumb.id] = image
-                }
-            }
+            else if type == "photo_thumbnail", let thumb = try? JSONDecoder().decode(PhotoThumbWire.self, from: data) { Task { @MainActor in self?.receive(thumb) } }
         }
     }
     func refresh() {
-        request = UUID().uuidString.lowercased()
-        loading = true; message = ""; selection = []
-        server.sendFeature(PhotoRequest(type: "photos_list", req: request, limit: 60))
-        let sent = request
+        message = ""; selection = []; queue = ThumbQueue()
+        let request = pages.restart(UUID().uuidString.lowercased())
+        thumbnails = [:]
+        send(request)
+    }
+    func loadMore() {
+        guard let request = pages.next() else { return }
+        message = ""; send(request)
+    }
+    /// Called as a cell scrolls into view.
+    func appeared(_ id: Int64) {
+        if thumbnails[id] == nil { request(queue.want(id)) }
+    }
+    private func request(_ ids: [Int64]) {
+        for id in ids { server.sendFeature(PhotoRequest(type: "photo_thumb", req: pages.request, id: id)) }
+    }
+    private func send(_ request: PhotoRequest) {
+        server.sendFeature(request)
+        let count = items.count
         Task {
             try? await Task.sleep(for: .seconds(15))
-            if request == sent && loading { loading = false; message = "No answer from the phone. Make sure Wasla on the phone is up to date." }
+            if pages.request == request.req && pages.loading && items.count == count {
+                pages.giveUp(); message = "No answer from the phone. Make sure Wasla on the phone is up to date."
+            }
         }
     }
     private func receive(_ list: PhotoListWire) {
-        guard list.req == request else { return }
-        loading = false
+        guard pages.receive(list) else { return }
         if let reason = list.reason {
-            items = []
             message = reason == "disabled" ? "File browsing is turned off on your phone." : reason == "not_allowed" ? "Allow file access in Wasla on your phone." : "Could not read the photos on your phone."
-            return
-        }
-        items = list.items ?? []
-        thumbnails = thumbnails.filter { entry in items.contains { $0.id == entry.key } }
-        message = items.isEmpty ? "No photos found." : ""
-        for item in items where thumbnails[item.id] == nil { server.sendFeature(PhotoRequest(type: "photo_thumb", req: request, id: item.id)) }
+        } else if items.isEmpty { message = "No photos found." }
+    }
+    private func receive(_ thumb: PhotoThumbWire) {
+        guard thumb.req == pages.request else { return }
+        if let bytes = Data(base64Encoded: thumb.data), let image = NSImage(data: bytes) { thumbnails[thumb.id] = image }
+        request(queue.received(thumb.id))
     }
     func download() {
         let paths = items.filter { selection.contains($0.id) }.map(\.path)
@@ -70,7 +82,7 @@ struct GalleryView: View {
                 Button("Download") { gallery.download() }.disabled(!connected || gallery.selection.isEmpty)
             }
             if !connected { Text("Phone is not connected.").foregroundStyle(.secondary) }
-            else if gallery.loading { ProgressView("Loading photos…") }
+            else if gallery.loading && gallery.items.isEmpty { ProgressView("Loading photos…") }
             if !gallery.message.isEmpty { Text(gallery.message).foregroundStyle(.secondary) }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
@@ -86,9 +98,18 @@ struct GalleryView: View {
                             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: selected ? 4 : 0))
                         }
                         .buttonStyle(.plain).help(item.path)
+                        .onAppear { gallery.appeared(item.id) }
                         .accessibilityLabel((item.path as NSString).lastPathComponent)
                     }
                 }.padding(4)
+                // Lazy, so it appears only once the end is scrolled to.
+                LazyVStack {
+                    if gallery.more {
+                        if gallery.loading { ProgressView().controlSize(.small) }
+                        else { Button("Load more") { gallery.loadMore() } }
+                        Color.clear.frame(height: 1).id(gallery.items.count).onAppear { gallery.loadMore() }
+                    }
+                }
             }
         }.onAppear { if connected { gallery.refresh() } }
     }

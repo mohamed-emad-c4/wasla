@@ -11,6 +11,7 @@ import android.util.Size
 import dev.wasla.wasla.ConnectionService
 import dev.wasla.wasla.FileAccess
 import dev.wasla.wasla.core.Messages
+import dev.wasla.wasla.core.PhotoPage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -57,10 +58,12 @@ class PhotosFeature(private val service: ConnectionService) : Feature {
                 val reply = Messages.message("photos").put("req", req)
                 if (gate != null) reply.put("reason", gate)
                 else try {
+                    val page = PhotoPage.of(message)
+                    // One extra row tells whether there is another page.
+                    val found = PhotoStore.query(service.contentResolver, page.selection, page.arguments, PhotoPage.ORDER, page.limit + 1)
                     val items = JSONArray()
-                    PhotoStore.query(service.contentResolver, null, null, "date_added DESC, _id DESC", message.optInt("limit", 60).coerceIn(1, 60))
-                        .forEach { items.put(JSONObject().put("id", it.id).put("path", it.path).put("size", it.size).put("time", it.time)) }
-                    reply.put("items", items)
+                    found.take(page.limit).forEach { items.put(JSONObject().put("id", it.id).put("path", it.path).put("size", it.size).put("time", it.time)) }
+                    reply.put("items", items).put("more", found.size > page.limit)
                     if (reply.toString().toByteArray().size > 65_536) { reply.remove("items"); reply.put("reason", "io") }
                 } catch (_: Exception) { reply.put("reason", "io") }
                 service.send(reply)

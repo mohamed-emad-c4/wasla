@@ -186,8 +186,8 @@ All on the control connection, after `welcome`. A receiver ignores a type it doe
 | `link_open` | either | `url` (http or https only, at most 8000 chars) |
 | `media_state` | phone → Mac, after `welcome` and on change | `available`, `playing` (bool), `title`, `artist`, `app` (strings, 200) |
 | `media_cmd` | Mac → phone | `action`: `play_pause` \| `next` \| `previous` \| `volume_up` \| `volume_down` |
-| `photos_list` | Mac → phone | `req`, `limit` (1..60) |
-| `photos` | phone → Mac | `req`, `items`: `{id, path, size, time}`, newest first; or `reason`: `not_allowed` \| `disabled` \| `io` |
+| `photos_list` | Mac → phone | `req`, `limit` (1..60); for a later page also `before` (ms) and `beforeId`: the `time` and `id` of the last item received |
+| `photos` | phone → Mac | `req`, `items`: `{id, path, size, time}`, newest first (by `time`, then `id`); `more` (bool): older photos exist. Or `reason`: `not_allowed` \| `disabled` \| `io` |
 | `photo_thumb` | Mac → phone | `req`, `id` |
 | `photo_thumbnail` | phone → Mac | `req`, `id`, `data` (base64 JPEG, at most 48000 chars, may be empty) |
 | `remote` | phone → Mac | `action`: `volume_up` \| `volume_down` \| `mute` \| `next` \| `previous` \| `play_pause` |
