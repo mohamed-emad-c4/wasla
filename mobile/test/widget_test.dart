@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wasla/bridge.dart';
 import 'package:wasla/main.dart';

@@ -15,13 +15,24 @@ class ConnectionService : Service(), SessionHost {
     private lateinit var heartbeatWakeLock: PowerManager.WakeLock
     @Volatile private var state = "Connecting"
     @Volatile private var lastError: String? = null
+    // Android reports capability changes for things like signal strength, so only a real change of
+    // network or addresses may tear the connection down. Callbacks arrive on one thread.
+    private var networkKey: String? = null
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = changed()
         override fun onLost(network: Network) = changed()
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = changed()
         override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = changed()
     }
-    private fun changed() { discovery.cancel(); session?.networkChanged() }
+    private fun changed() {
+        val network = connectivity.activeNetwork
+        val addresses = connectivity.getLinkProperties(network)?.linkAddresses?.map { it.address.hostAddress }
+            ?.filter { it?.contains('.') == true }?.sortedBy { it }
+        val key = "$network ${wifi()} $addresses"
+        if (key == networkKey) return
+        networkKey = key
+        discovery.cancel(); session?.networkChanged()
+    }
     override fun onCreate() {
         super.onCreate()
         store = PairingStore(this); discovery = Discovery(this)
