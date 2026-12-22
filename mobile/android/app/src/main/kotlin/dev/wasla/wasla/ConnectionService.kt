@@ -75,6 +75,7 @@ class ConnectionService : Service(), SessionHost {
         features.add(LinkFeature(this))
         features.add(MediaFeature(this))
         features.add(PhotosFeature(this))
+        features.add(AutoPhotosFeature(this))
         features.add(PhoneStatus(this))
         features.add(FindPhone(this))
     }
@@ -219,6 +220,7 @@ class ConnectionService : Service(), SessionHost {
     private fun downloadsIntent(): PendingIntent = PendingIntent.getActivity(this, 10,
         Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val connected get() = state == "Connected"
+    fun autoPhotosChanged() { features.filterIsInstance<AutoPhotosFeature>().forEach { it.changed() } }
     fun unpair() { session?.unpair() }
     fun send(message: org.json.JSONObject) { session?.sendIfConnected(message) }
     override fun sessionReady() {

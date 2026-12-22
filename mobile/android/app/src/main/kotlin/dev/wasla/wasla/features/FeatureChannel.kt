@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
+import dev.wasla.wasla.ConnectionService
+import dev.wasla.wasla.FileAccess
 import dev.wasla.wasla.R
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -15,7 +17,13 @@ fun registerFeatureChannel(activity: Activity, messenger: BinaryMessenger) {
     MethodChannel(messenger, "dev.wasla/features").setMethodCallHandler { call, result ->
         try {
             when (call.method) {
-                "status" -> result.success(mapOf("tileRequest" to (Build.VERSION.SDK_INT >= 33)))
+                "status" -> result.success(mapOf("tileRequest" to (Build.VERSION.SDK_INT >= 33),
+                    "autoPhotos" to AutoPhotosSettings(activity).enabled, "filesAllowed" to FileAccess(activity).allowed))
+                "setAutoPhotos" -> {
+                    AutoPhotosSettings(activity).enabled = call.arguments as Boolean
+                    ConnectionService.instance?.autoPhotosChanged()
+                    result.success(null)
+                }
                 "sendClipboard" -> { activity.startActivity(Intent(activity, ClipboardActivity::class.java)); result.success(null) }
                 "addClipboardTile" -> {
                     if (Build.VERSION.SDK_INT >= 33) activity.getSystemService(StatusBarManager::class.java).requestAddTileService(

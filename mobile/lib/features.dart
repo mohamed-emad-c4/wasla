@@ -77,7 +77,18 @@ class _FeatureCardsState extends State<FeatureCards> with WidgetsBindingObserver
       ]),
     ]),
   ];
-  List<Widget> _settings() => [];
+  List<Widget> _settings() => [
+    Card(
+      child: SwitchListTile(
+        title: const Text('Send new photos to Mac'),
+        subtitle: Text(_status['filesAllowed'] == true
+            ? 'New camera photos are saved in Downloads/Wasla Photos'
+            : 'Needs “All files access” (see Home)'),
+        value: _status['autoPhotos'] == true,
+        onChanged: _status['filesAllowed'] == true ? (value) => _run('setAutoPhotos', value) : null,
+      ),
+    ),
+  ];
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,

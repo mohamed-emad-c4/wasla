@@ -75,7 +75,7 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
         return try { browse!!.resolve(e.source) } catch (_: Exception) { throw TransferFailure("changed") }
     }
     fun cancelBrowse() = synchronized(lock) {
-        entries.values.filter { it.source != null || it.offer.dir != null }.forEach { cancel(it.offer.id) }
+        entries.values.filter { it.source != null || it.direction == "in" && it.offer.dir != null }.forEach { cancel(it.offer.id) }
     }
     fun enqueueBrowse(offer: FileOffer, path: String, failed: Boolean = false) = synchronized(lock) {
         check(alive)
@@ -92,7 +92,7 @@ class Transfers(private val root: File, private val tls: ConnectionClient,
     }
     fun snapshot(): List<Map<String, Any?>> = synchronized(lock) { entries.values.filter { !it.hidden }.map {
         mapOf("id" to it.offer.id, "name" to (it.finalName ?: FileNames.sanitize(it.offer.name)), "direction" to it.direction,
-            "total" to it.offer.size, "browse" to (it.source != null), "done" to it.done, "state" to it.state, "reason" to it.reason)
+            "total" to it.offer.size, "browse" to (it.source != null || it.direction == "out" && it.offer.dir != null), "done" to it.done, "state" to it.state, "reason" to it.reason)
     } }
     fun connected(value: Pairing?) = synchronized(lock) {
         if (value != null) {
