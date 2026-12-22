@@ -1,0 +1,21 @@
+{
+  "frames": [
+    {"json": "{\"type\":\"ping\"}", "hex": "0000000f7b2274797065223a2270696e67227d"},
+    {"json": "{\"type\":\"pong\"}", "hex": "0000000f7b2274797065223a22706f6e67227d"}
+  ],
+  "messages": [
+    {"type": "hello", "v": 1, "name": "Galaxy", "code": "AAECAwQFBgcICQoLDA0ODw"},
+    {"type": "hello", "v": 1, "name": "Galaxy"},
+    {"type": "welcome", "v": 1, "name": "Mohamed Mac", "id": "8c3f1c0e-2f0a-4b8e-9d5a-1b2c3d4e5f60"},
+    {"type": "reject", "reason": "not_paired"},
+    {"type": "unpair"}
+  ],
+  "invalidFrameHeaders": ["00000000", "00010001", "ffffffff"],
+  "pairingUri": {
+    "uri": "wasla://pair?v=1&fp=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&h=192.168.1.10,10.0.0.5&p=47821&c=AAECAwQFBgcICQoLDA0ODw&id=8c3f1c0e-2f0a-4b8e-9d5a-1b2c3d4e5f60&n=Mohamed%27s%20Mac",
+    "fp": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "hosts": ["192.168.1.10", "10.0.0.5"], "port": 47821, "code": "AAECAwQFBgcICQoLDA0ODw",
+    "id": "8c3f1c0e-2f0a-4b8e-9d5a-1b2c3d4e5f60", "name": "Mohamed's Mac"
+  },
+  "invalidPairingUris": ["https://example.com", "wasla://pair?v=2&fp=00&h=1.2.3.4&p=1&c=x&id=y&n=z", "wasla://pair?v=1&h=1.2.3.4&p=47821&c=x&id=y&n=z"]
+}

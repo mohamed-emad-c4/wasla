@@ -1,0 +1,10 @@
+.DS_Store
+build/
+.build/
+dist/
+*.p12
+*.jks
+*.keystore
+local.properties
+.swiftpm/
+design/logo/export/wasla-icons.zip
