@@ -1,7 +1,9 @@
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:wasla/bridge.dart';
 import 'package:wasla/main.dart';
+import 'package:wasla/files.dart';
 
 class FakeBridge implements ConnectionBridge {
   FakeBridge(this.value);
@@ -30,6 +32,16 @@ class FakeBridge implements ConnectionBridge {
   @override
   Future<void> cameraSettings() async {}
 }
+class FakeFiles implements FilesBridge {
+  FilesStatus value = const FilesStatus(supported: true, enabled: true);
+  bool opened = false;
+  @override
+  Future<FilesStatus> status() async => value;
+  @override
+  Future<void> openAccess() async { opened = true; }
+  @override
+  Future<void> setEnabled(bool enabled) async { value = FilesStatus(supported: true, enabled: enabled); }
+}
 void main() {
   // The screen is a lazy list: use a tall surface so every row is built.
   setUp(() {
@@ -44,6 +56,8 @@ void main() {
       FileTransfer(id: '3', name: 'failed.txt', direction: 'in', total: 10, done: 5, state: 'failed', reason: 'no_space'),
     ]));
     await tester.pumpWidget(WaslaApp(bridge: bridge));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Transfers'));
     await tester.pumpAndSettle();
     expect(find.text('Waiting for Mac'), findsOneWidget);
     expect(find.text('Failed: Not enough space'), findsOneWidget);
@@ -72,7 +86,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('My Mac'), findsOneWidget);
     expect(find.text('Connected'), findsOneWidget);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
     expect(find.text('Unpair'), findsOneWidget);
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Allow background connection'));
     await tester.tap(find.text('Allow background connection'));
     expect(bridge.batteryRequested, isTrue);
@@ -82,4 +100,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Keep Wasla connected'), findsNothing);
   });
+  testWidgets('file access card and switch follow status', (tester) async {
+    final files = FakeFiles();
+    await tester.pumpWidget(WaslaApp(bridge: FakeBridge(const ConnectionState(paired: true, batteryExempt: true)), files: files));
+    await tester.pumpAndSettle();
+    expect(find.text('Let your Mac browse files'), findsOneWidget);
+    await tester.tap(find.text('Allow access'));
+    expect(files.opened, isTrue);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('File browsing'), findsOneWidget);
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    expect(files.value.enabled, isFalse);
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('Let your Mac browse files'), findsNothing);
+  });
+
 }

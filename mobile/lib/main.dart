@@ -3,25 +3,28 @@ import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'bridge.dart';
 import 'notifications.dart';
+import 'files.dart';
 
-void main() => runApp(WaslaApp(bridge: NativeBridge(), notifications: NativeNotificationsBridge()));
+void main() => runApp(WaslaApp(bridge: NativeBridge(), notifications: NativeNotificationsBridge(), files: NativeFilesBridge()));
 
 class WaslaApp extends StatelessWidget {
-  const WaslaApp({super.key, required this.bridge, this.notifications});
+  const WaslaApp({super.key, required this.bridge, this.notifications, this.files});
   final ConnectionBridge bridge;
   final NotificationsBridge? notifications;
+  final FilesBridge? files;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Wasla',
     theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF005764)).copyWith(secondary: const Color(0xFF0082FF))),
-    home: HomeScreen(bridge: bridge, notifications: notifications),
+    home: HomeScreen(bridge: bridge, notifications: notifications, files: files),
   );
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.bridge, this.notifications});
+  const HomeScreen({super.key, required this.bridge, this.notifications, this.files});
   final ConnectionBridge bridge;
   final NotificationsBridge? notifications;
+  final FilesBridge? files;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -30,6 +33,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   ConnectionState _state = const ConnectionState();
   StreamSubscription<ConnectionState>? _subscription;
   bool _pairing = false;
+  int _tab = 0;
+  FilesStatus _files = const FilesStatus();
   @override
   void initState() {
     super.initState();
@@ -40,6 +45,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
   Future<void> _refresh() async {
     try { _update(await widget.bridge.state()); } catch (error) { _error(error); }
+    if (widget.files != null) {
+      try { final status = await widget.files!.status(); if (mounted) setState(() => _files = status); } catch (error) { _error(error); }
+    }
   }
   void _update(ConnectionState state) {
     if (!mounted) return;
@@ -93,13 +101,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() { WidgetsBinding.instance.removeObserver(this); _subscription?.cancel(); super.dispose(); }
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Wasla')),
+    appBar: AppBar(title: Text(!_state.paired || _tab == 0 ? 'Wasla' : _tab == 1 ? 'Transfers' : 'Settings')),
+    bottomNavigationBar: !_state.paired ? null : NavigationBar(selectedIndex: _tab, onDestinationSelected: (value) => setState(() => _tab = value), destinations: const [
+      NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+      NavigationDestination(icon: Icon(Icons.swap_horiz), label: 'Transfers'),
+      NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
+    ]),
     body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const SizedBox(height: 32),
-        Icon(_state.paired ? Icons.devices_rounded : Icons.qr_code_rounded, size: 80, color: Theme.of(context).colorScheme.primary),
-        const SizedBox(height: 24),
+        if (!_state.paired) ...[
+          const SizedBox(height: 32),
+          Icon(Icons.qr_code_rounded, size: 80, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(height: 24),
+        ],
         if (!_state.paired) ...[
           Text('Connect to your Mac', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 12),
@@ -108,16 +123,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan QR')),
           if (_pairing) const Padding(padding: EdgeInsets.all(16), child: Text('Connecting to your Mac…', textAlign: TextAlign.center)),
         ] else ...[
-          Text(_state.name, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 12),
-          Text(_state.status, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 24),
+          if (_tab == 0) ...[
+          Card(color: Theme.of(context).colorScheme.primary, child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(_state.name, style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Theme.of(context).colorScheme.onPrimary)),
+            Text(_state.status, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Theme.of(context).colorScheme.onPrimary)),
+          ]))),
+          const SizedBox(height: 16),
           if (_state.status == 'Needs pairing again') FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan QR')),
-          OutlinedButton(onPressed: () async { try { await widget.bridge.unpair(); await _refresh(); } catch (error) { _error(error); } }, child: const Text('Unpair')),
-          if (widget.notifications != null) ...[
-            const SizedBox(height: 24),
-            NotificationsCard(bridge: widget.notifications!),
-          ],
+          const Text('To send a file, use Share and choose Wasla.'),
+          for (final transfer in _state.transfers.reversed.where((t) => t.state == 'queued' || t.state == 'active')) _transferCard(transfer),
+          if (_files.supported && _files.enabled && !_files.allowed) Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Let your Mac browse files', style: Theme.of(context).textTheme.titleMedium),
+            const Text('Wasla needs “All files access” so your Mac can open your folders.'),
+            TextButton(onPressed: () => _action(widget.files!.openAccess), child: const Text('Allow access')),
+          ]))),
+          if (widget.notifications != null) NotificationsCard(bridge: widget.notifications!, setupOnly: true),
           if (!_state.batteryExempt) ...[
             const SizedBox(height: 24),
             Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -130,14 +150,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const Text('Samsung: add Wasla to “Never sleeping apps” in Battery settings.'),
             ]))),
           ],
-          const SizedBox(height: 24),
-          Text('Files', style: Theme.of(context).textTheme.titleLarge),
-          const Text('To send a file, use Share and choose Wasla.'),
+          ],
+          if (_tab == 1) ...[
           for (final transfer in _state.transfers.reversed) _transferCard(transfer),
           if (_state.transfers.any((t) => t.direction == 'in' && t.state == 'done'))
             TextButton(onPressed: () => _action(widget.bridge.openDownloads), child: const Text('Open Downloads')),
           if (_state.transfers.any((t) => ['done', 'failed', 'cancelled'].contains(t.state)))
             TextButton(onPressed: () => _action(widget.bridge.clearTransfers), child: const Text('Clear finished')),
+          ],
+          if (_tab == 2) ...[
+            if (widget.notifications != null) NotificationsCard(bridge: widget.notifications!),
+            if (_files.supported) Card(child: SwitchListTile(title: const Text('File browsing'), subtitle: const Text('Your Mac can open folders'), value: _files.enabled, onChanged: (value) => _action(() async { await widget.files!.setEnabled(value); await _refresh(); }))),
+            Card(child: Column(children: [ListTile(title: Text('Paired with ${_state.name}')), OutlinedButton(onPressed: () async { try { await widget.bridge.unpair(); await _refresh(); } catch (error) { _error(error); } }, child: const Text('Unpair'))])),
+          ],
         ],
       ],
     )))),

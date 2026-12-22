@@ -31,7 +31,9 @@ class NativeNotificationsBridge implements NotificationsBridge {
 }
 
 class NotificationsCard extends StatefulWidget {
-  const NotificationsCard({super.key, required this.bridge});
+  const NotificationsCard({super.key, required this.bridge, this.setupOnly = false});
+  /// Only the request for access, for the Home tab.
+  final bool setupOnly;
   final NotificationsBridge bridge;
   @override
   State<NotificationsCard> createState() => _NotificationsCardState();
@@ -68,7 +70,7 @@ class _NotificationsCardState extends State<NotificationsCard> with WidgetsBindi
   @override
   Widget build(BuildContext context) {
     final access = _access;
-    if (access == null) return const SizedBox.shrink();
+    if (access == null || (widget.setupOnly && access)) return const SizedBox.shrink();
     return Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Notifications on your Mac', style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 8),
