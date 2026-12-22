@@ -56,6 +56,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() => _pairing = true);
     try { await widget.bridge.pair(uri); } catch (error) { if (mounted) setState(() => _pairing = false); _error(error); }
   }
+  Future<void> _action(Future<void> Function() action) async {
+    try { await action(); } catch (error) { _error(error); }
+  }
+  String _bytes(int value) {
+    if (value < 1024) return '$value B';
+    var size = value.toDouble();
+    var unit = 0;
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++; }
+    return '${size.toStringAsFixed(1)} ${units[unit]}';
+  }
+  String _transferStatus(FileTransfer t) {
+    if (t.state == 'queued' && _state.status != 'Connected') return 'Waiting for Mac';
+    const states = {'queued': 'Queued', 'active': 'In progress', 'done': 'Completed', 'failed': 'Failed', 'cancelled': 'Cancelled'};
+    const reasons = {'cancelled': 'Cancelled', 'no_space': 'Not enough space', 'hash_mismatch': 'File verification failed', 'not_found': 'File not found', 'changed': 'File changed', 'io': 'File access error', 'busy': 'Device is busy'};
+    final status = states[t.state] ?? t.state;
+    return t.reason == null ? status : '$status: ${reasons[t.reason] ?? t.reason}';
+  }
+  Widget _transferCard(FileTransfer t) => Card(child: Padding(
+    padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(t.name, style: Theme.of(context).textTheme.titleMedium),
+      Text(t.direction == 'in' ? 'From Mac' : 'To Mac'),
+      const SizedBox(height: 8),
+      LinearProgressIndicator(value: t.total <= 0 ? (t.state == 'done' ? 1 : 0) : (t.done / t.total).clamp(0.0, 1.0)),
+      Text('${_bytes(t.done)} / ${_bytes(t.total)}'),
+      Text(_transferStatus(t)),
+      if (t.state == 'queued' || t.state == 'active')
+        TextButton(onPressed: () => _action(() => widget.bridge.cancelTransfer(t.id)), child: const Text('Cancel')),
+    ]),
+  ));
   @override
   void dispose() { WidgetsBinding.instance.removeObserver(this); _subscription?.cancel(); super.dispose(); }
   @override
@@ -93,6 +123,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const Text('Samsung: add Wasla to “Never sleeping apps” in Battery settings.'),
             ]))),
           ],
+          const SizedBox(height: 24),
+          Text('Files', style: Theme.of(context).textTheme.titleLarge),
+          const Text('To send a file, use Share and choose Wasla.'),
+          for (final transfer in _state.transfers.reversed) _transferCard(transfer),
+          if (_state.transfers.any((t) => t.direction == 'in' && t.state == 'done'))
+            TextButton(onPressed: () => _action(widget.bridge.openDownloads), child: const Text('Open Downloads')),
+          if (_state.transfers.any((t) => ['done', 'failed', 'cancelled'].contains(t.state)))
+            TextButton(onPressed: () => _action(widget.bridge.clearTransfers), child: const Text('Clear finished')),
         ],
       ],
     )))),
