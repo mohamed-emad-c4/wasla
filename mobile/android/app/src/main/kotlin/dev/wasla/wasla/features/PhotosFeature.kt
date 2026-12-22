@@ -32,7 +32,7 @@ object PhotoStore {
             putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
         }
         val columns = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.RELATIVE_PATH,
-            MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE, MediaStore.Images.Media.DATE_ADDED)
+            MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE, MediaStore.Images.Media.DATE_MODIFIED)
         val result = mutableListOf<Photo>()
         resolver.query(collection, columns, query, null)?.use { c ->
             while (c.moveToNext()) {
