@@ -26,21 +26,31 @@ public final class Server: @unchecked Sendable {
     private var running = false
     private var lastError: String?
     private var knownHosts: [String] = []
+    private var files: FileTransfers!
+    /// Thread-safe snapshot. transferUpdate delivers changes on the file queue; UI callers hop to MainActor.
+    public var transfers: [Transfer] { files.transfers }
+    public func send(urls: [URL]) { files.enqueue(urls) }
+    public func cancel(id: String) { files.cancel(id) }
+    public func cancel(_ id: String) { cancel(id: id) }
     private let update: @Sendable (ServerStatus) -> Void
     private struct Link {
         let connection: NWConnection
         var fingerprint: String?
         var authenticated = false
         var closing = false
+        var data = false
         let created = Date()
         var received = Date()
     }
-    public init(directory: URL = Identity.defaultDirectory, name: String = Host.current().localizedName ?? "Mac", loopbackQR: Bool = false, update: @escaping @Sendable (ServerStatus) -> Void) throws {
+    public init(directory: URL = Identity.defaultDirectory, name: String = Host.current().localizedName ?? "Mac", loopbackQR: Bool = false, downloads: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads"), transferUpdate: @escaping @Sendable ([Transfer]) -> Void = { _ in }, update: @escaping @Sendable (ServerStatus) -> Void) throws {
         identity = try Identity(directory: directory); self.name = name; self.loopbackQR = loopbackQR; self.update = update
         let peerURL = directory.appendingPathComponent("peer.json")
         if FileManager.default.fileExists(atPath: peerURL.path) { pairing = PairingState(peer: try JSONDecoder().decode(Peer.self, from: Data(contentsOf: peerURL))) }
         else { pairing = PairingState() }
         try pairing.refresh()
+        files = try FileTransfers(directory: directory, downloads: downloads, update: transferUpdate) { [weak self] message in
+            guard let self else { return }; self.queue.async { if let id = self.active { self.send(message, to: id) } }
+        }
     }
     public func start() { queue.async { guard !self.running else { return }; self.running = true; self.startLocked(); let m = NWPathMonitor(); self.monitor = m; // Restart only when the addresses really change: the monitor also fires once at start.
         self.knownHosts = Self.hosts()
@@ -59,6 +69,8 @@ public final class Server: @unchecked Sendable {
     public func recover() { queue.async { self.restart() } }
     public func forget() { queue.async {
         if let id = self.active { self.send(Message("unpair"), to: id, close: true) }
+        self.files.forget()
+        for id in Array(self.connections.keys) where self.connections[id]?.data == true { self.drop(id) }
         self.pairing.forget()
         do { try self.persist(); try self.pairing.refresh() } catch { self.listener?.cancel(); self.listener = nil }
         self.active = nil; self.publish()
@@ -126,7 +138,7 @@ public final class Server: @unchecked Sendable {
         }; c.start(queue: queue)
     }
     private func readHeader(_ id: UUID) {
-        guard connections[id]?.closing == false else { return }
+        guard connections[id]?.closing == false, connections[id]?.data == false else { return }
         connections[id]?.connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self] data, _, done, error in
             guard let self else { return }
             guard error == nil, !done, let data, let count = try? Framing.length(data) else { self.drop(id); return }
@@ -142,17 +154,29 @@ public final class Server: @unchecked Sendable {
         guard let link = connections[id], !link.closing, let fp = link.fingerprint else { return }
         connections[id]?.received = Date()
         if !link.authenticated {
+            if ["file_offer", "file_get", "file_done"].contains(m.type) {
+                guard pairing.peer?.fingerprint == fp, connections.values.filter({ $0.data }).count < 4 else { drop(id); return }
+                connections[id]?.data = true; connections[id]?.authenticated = true
+                files.accept(m, connection: link.connection) { [weak self] in
+                    guard let self else { return }; self.queue.async { self.drop(id) }
+                }
+                return
+            }
             guard m.type == "hello" else { drop(id); return }
             let previous = pairing
             if let reason = pairing.hello(m, fingerprint: fp) { send(Message("reject", reason: reason), to: id, close: true); publish(); return }
             do { try persist() } catch { pairing = previous; drop(id); return }
+            if previous.peer != nil && previous.peer?.fingerprint != pairing.peer?.fingerprint { files.forget(); for key in Array(connections.keys) where connections[key]?.data == true { drop(key) } }
             if let old = active, old != id { drop(old) }
             active = id; connections[id]?.authenticated = true
-            send(Message("welcome", v: 1, name: name, id: identity.id), to: id); publish(); return
+            send(Message("welcome", v: 1, name: name, id: identity.id), to: id); files.connection(true); publish(); return
         }
         switch m.type {
         case "ping": send(Message("pong"), to: id)
+        case "file_cancel": if let transfer = m.id { files.cancel(transfer, notify: false) }
         case "unpair":
+            files.forget()
+            for key in Array(connections.keys) where connections[key]?.data == true { drop(key) }
             pairing.forget()
             do { try persist(); try pairing.refresh() } catch { listener?.cancel(); listener = nil }
             drop(id); publish()
@@ -166,11 +190,12 @@ public final class Server: @unchecked Sendable {
     }
     private func drop(_ id: UUID) {
         let c = connections.removeValue(forKey: id); c?.connection.cancel()
-        if active == id { active = nil; publish() }
+        if let c, c.data { files.disconnected(c.connection) }
+        if active == id { active = nil; files.connection(false); publish() }
     }
     private func tick() {
-        let now = Date()
-        for (id, link) in connections where now.timeIntervalSince(link.authenticated ? link.received : link.created) >= (link.authenticated ? 25 : 10) { drop(id) }
+        let now = Date(); files.tick()
+        for (id, link) in connections where !link.data && now.timeIntervalSince(link.authenticated ? link.received : link.created) >= (link.authenticated ? 25 : 10) { drop(id) }
         if pairing.peer == nil && (pairing.code == nil || now >= pairing.expires) { try? pairing.refresh(now: now); publish() }
     }
     private func publish() {

@@ -53,7 +53,7 @@ final class CoreTests: XCTestCase {
     }
 }
 
-private final class Snapshot: @unchecked Sendable {
+final class Snapshot: @unchecked Sendable {
     let lock = NSLock()
     var uri: String?
     var error: String?
@@ -61,7 +61,12 @@ private final class Snapshot: @unchecked Sendable {
     func diagnostic() -> String { lock.withLock { error ?? "No listener diagnostic" } }
     func get() -> String? { lock.withLock { uri } }
 }
-private final class Client: @unchecked Sendable {
+private final class ReadDeadline: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending = true
+    func finish() -> Bool { lock.withLock { let value = pending; pending = false; return value } }
+}
+final class Client: @unchecked Sendable {
     let connection: NWConnection
     let queue = DispatchQueue(label: "wasla.test.client")
     init(identity: Identity, uri: PairingURI) {
@@ -88,21 +93,30 @@ private final class Client: @unchecked Sendable {
     }
     func read(_ count: Int) async throws -> Data {
         try await withCheckedThrowingContinuation { c in
+            let deadline = ReadDeadline()
+            queue.asyncAfter(deadline: .now() + 10) { if deadline.finish() { self.connection.cancel() } }
             connection.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, error in
+                _ = deadline.finish()
                 if let error { c.resume(throwing: error) }
                 else if let data, data.count == count { c.resume(returning: data) }
                 else { c.resume(throwing: WireError.invalid) }
             }
         }
     }
-    func exchange(_ message: Message) async throws -> Message {
-        let data = try Framing.encode(message)
+    func write(_ data: Data) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             connection.send(content: data, completion: .contentProcessed { error in if let error { c.resume(throwing: error) } else { c.resume() } })
         }
-        let header = try await read(4); let count = try Framing.length(header)
+    }
+    func send(_ message: Message) async throws { try await write(Framing.encode(message)) }
+    func message() async throws -> Message {
+        let count = try Framing.length(await read(4))
         return try Framing.decode(await read(count))
     }
+    func exchange(_ message: Message) async throws -> Message {
+        try await send(message); return try await self.message()
+    }
+
 }
 extension CoreTests {
     func testMutualTLS() async throws {
