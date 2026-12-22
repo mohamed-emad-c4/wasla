@@ -162,6 +162,25 @@ the queued and active transfers that came from browsing.
   sends each file with the F2 phone-to-Mac transfer. More than 1000 files in one request: `too_many`, nothing
   is sent. Empty folders are not created. The original files are never modified or deleted.
 
+## Finder volume (read and change)
+Same gate as browsing. File bytes never use the control connection: the phone opens a data connection for
+each read or write. The Mac accepts one only for a request it is waiting on, from the paired fingerprint.
+
+| type | direction | fields |
+| --- | --- | --- |
+| `fs_read` | Mac → phone | `req`, `path`, `offset`, `length` |
+| `fs_data` | phone → Mac, first message on a data connection | `req`, `length`; then exactly `length` raw bytes. The Mac closes |
+| `fs_write` | Mac → phone | `req`, `path`, `size` |
+| `fs_take` | phone → Mac, first message on a data connection | `req`; the Mac then sends `size` raw bytes and the phone answers `fs_ok` or `fs_error` on that connection |
+| `fs_mkdir`, `fs_delete` | Mac → phone | `req`, `path` |
+| `fs_move` | Mac → phone | `req`, `path`, `to` |
+| `fs_ok` | phone → Mac | `req` |
+
+- `fs_error` reasons here also include `exists` and `no_space`.
+- Nothing with content is destroyed: a deleted file, and a file that is written or renamed over, moves to
+  `Wasla Trash` in shared storage, keeping its folders. Deleting inside `Wasla Trash` is permanent.
+- `fs_write` writes beside the target and renames at the end, so a broken copy leaves the old file.
+
 ## Folders in `file_offer`
 `file_offer` has an optional `dir` string.
 - Phone to Mac: the folder of the file relative to the parent of the selected folder (`""` for a selected

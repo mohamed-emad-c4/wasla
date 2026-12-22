@@ -32,6 +32,21 @@ public final class Server: @unchecked Sendable {
     public func send(urls: [URL], toFolder dir: String? = nil) { files.enqueue(urls, dir: dir) }
     public func clearFinishedTransfers() { files.clearFinished() }
     private var browsing = BrowseState()
+    let diskGate = DiskGate(4)
+    private var diskPending: [String: (deadline: Date, done: @Sendable (Result<DiskAnswer, DiskError>) -> Void)] = [:]
+    /// Sends one disk request and waits for the phone's first answer to it.
+    func disk(_ request: DiskWire) async throws -> DiskAnswer {
+        try await withCheckedThrowingContinuation { done in
+            queue.async {
+                var wire = request; wire.req = UUID().uuidString.lowercased()
+                guard let id = self.active else { done.resume(throwing: DiskError("notConnected")); return }
+                guard let data = try? JSONEncoder().encode(wire), let frame = try? Framing.wrap(data) else { done.resume(throwing: DiskError("invalid_path")); return }
+                self.diskPending[wire.req] = (Date().addingTimeInterval(30), { @Sendable (result: Result<DiskAnswer, DiskError>) in done.resume(with: result) })
+                self.connections[id]?.connection.send(content: frame, completion: .contentProcessed { [weak self] error in if error != nil { self?.drop(id) } })
+            }
+        }
+    }
+    private func diskFinish(_ req: String, _ result: Result<DiskAnswer, DiskError>) { diskPending.removeValue(forKey: req)?.done(result) }
     /// Completion runs on the internal serial server queue; UI callers hop to MainActor.
     public func listFiles(path: String, completion: @escaping @Sendable (Result<FileListing, BrowseError>) -> Void) { queue.async {
         guard let id = self.active else { completion(.failure(.notConnected)); return }
@@ -73,6 +88,7 @@ public final class Server: @unchecked Sendable {
         var authenticated = false
         var closing = false
         var data = false
+        var disk = false
         let created = Date()
         var received = Date()
     }
@@ -205,11 +221,20 @@ public final class Server: @unchecked Sendable {
         connections[id]?.received = Date()
         if !link.authenticated {
             if ["file_offer", "file_get", "file_done", "file_error"].contains(m.type) {
-                guard pairing.peer?.fingerprint == fp, connections.values.filter({ $0.data }).count < 4 else { drop(id); return }
+                guard pairing.peer?.fingerprint == fp, connections.values.filter({ $0.data && !$0.disk }).count < 4 else { drop(id); return }
                 connections[id]?.data = true; connections[id]?.authenticated = true
                 files.accept(m, connection: link.connection) { [weak self] in
                     guard let self else { return }; self.queue.async { self.drop(id) }
                 }
+                return
+            }
+            if m.type == "fs_data" || m.type == "fs_take" {
+                guard pairing.peer?.fingerprint == fp, let wire = try? JSONDecoder().decode(DiskWire.self, from: data), diskPending[wire.req] != nil else { drop(id); return }
+                connections[id]?.data = true; connections[id]?.disk = true; connections[id]?.authenticated = true
+                let channel = DiskChannel(connection: link.connection) { [weak self] in
+                    guard let self else { return }; self.queue.async { self.drop(id) }
+                }
+                diskFinish(wire.req, .success(.data(channel, length: max(0, wire.length ?? 0))))
                 return
             }
             guard m.type == "hello" else { drop(id); return }
@@ -222,6 +247,9 @@ public final class Server: @unchecked Sendable {
             send(Message("welcome", v: 1, name: name, id: identity.id), to: id); files.connection(true); publish(); return
         }
         guard id == active, !link.data, pairing.peer?.fingerprint == fp else { return }
+        if m.type == "fs_ok" || m.type == "fs_error", let wire = try? JSONDecoder().decode(DiskWire.self, from: data), diskPending[wire.req] != nil {
+            diskFinish(wire.req, m.type == "fs_ok" ? .success(.done) : .failure(DiskError(wire.reason ?? "io"))); return
+        }
         if m.type.hasPrefix("fs_"), let wire = try? JSONDecoder().decode(BrowseWire.self, from: data) { browsing.receive(wire); return }
         switch m.type {
         case "ping": send(Message("pong"), to: id)
@@ -249,10 +277,11 @@ public final class Server: @unchecked Sendable {
     private func drop(_ id: UUID) {
         let c = connections.removeValue(forKey: id); c?.connection.cancel()
         if let c, c.data { files.disconnected(c.connection) }
-        if active == id { active = nil; browsing.disconnect(); files.connection(false); publish() }
+        if active == id { active = nil; browsing.disconnect(); for req in Array(diskPending.keys) { diskFinish(req, .failure(DiskError("notConnected"))) }; files.connection(false); publish() }
     }
     private func tick() {
         let now = Date(); files.tick(); browsing.tick(now)
+        for (req, item) in diskPending where item.deadline <= now { diskFinish(req, .failure(DiskError("timeout"))) }
         for (id, link) in connections where !link.data && now.timeIntervalSince(link.authenticated ? link.received : link.created) >= (link.authenticated ? 25 : 10) { drop(id) }
         if pairing.peer == nil && (pairing.code == nil || now >= pairing.expires) { try? pairing.refresh(now: now); publish() }
     }

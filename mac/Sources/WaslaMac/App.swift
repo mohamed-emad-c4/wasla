@@ -26,12 +26,13 @@ import WaslaCore
     var remote: PhoneRemote?
     var calls: Calls?
     var texts: TextMessages?
+    var disk: PhoneDisk?
     init() {
         do {
             server = try Server(transferUpdate: { [weak self] transfers in
                 Task { @MainActor in self?.transfers = transfers }
             }) { [weak self] status in
-                Task { @MainActor in self?.status = status; if !status.connected { self?.calls?.disconnected(); self?.texts?.disconnected() }; self?.statusChanged?() }
+                Task { @MainActor in self?.status = status; if !status.connected { self?.calls?.disconnected(); self?.texts?.disconnected(); self?.disk?.eject() }; self?.statusChanged?() }
             }
             if let server {
                 clipboard = ClipboardSync(server: server)
@@ -42,6 +43,7 @@ import WaslaCore
                 remote = PhoneRemote(server: server)
                 calls = Calls(server: server)
                 texts = TextMessages(server: server)
+                disk = PhoneDisk(server: server)
                 phoneFeatures = PhoneFeatures(server: server)
                 notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
             }
@@ -125,6 +127,7 @@ import WaslaCore
         }
         model.statusChanged?()
     }
+    func applicationWillTerminate(_ notification: Notification) { model.disk?.eject() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { showWindow(model.section); return false }
     func showWindow(_ section: Section) {
         model.section = section; popover.performClose(nil)

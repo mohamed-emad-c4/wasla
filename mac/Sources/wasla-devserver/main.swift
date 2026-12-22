@@ -68,10 +68,12 @@ var sends: [URL] = []
 var lists: [String] = [], gets: [String] = []
 var targeted: [(String, URL)] = []
 var photos = false
+var webdav = false
 var i = 1
 var valid = true
 while i < args.count {
     if args[i] == "--photos" { photos = true; i += 1; continue }
+    if args[i] == "--webdav" { webdav = true; i += 1; continue }
     guard i + 1 < args.count else { break }
     let value = URL(fileURLWithPath: args[i + 1])
     switch args[i] {
@@ -88,7 +90,7 @@ while i < args.count {
     i += 2
 }
 guard let directory, valid, i == args.count else {
-    try? FileHandle.standardError.write(contentsOf: Data("Usage: wasla-devserver --state-dir DIR [--downloads DIR] [--send FILE] [--list PATH] [--get PATH] [--send-to DIR FILE]... [--photos]\n".utf8)); exit(2)
+    try? FileHandle.standardError.write(contentsOf: Data("Usage: wasla-devserver --state-dir DIR [--downloads DIR] [--send FILE] [--list PATH] [--get PATH] [--send-to DIR FILE]... [--photos] [--webdav]\n".utf8)); exit(2)
 }
 do {
     let output = Output()
@@ -101,7 +103,18 @@ do {
             if type == "status" { gallery.start() } else { gallery.receive(type, data) }
         }
     }
+    var dav: WebDAVServer?
+    if webdav {
+        let disk = WebDAVServer(backend: server); dav = disk
+        // The interop phone says when it is ready to answer.
+        server.onFeatureMessage { type, _ in
+            if type == "status" { Task {
+                let url = try await disk.start()
+                try FileHandle.standardOutput.write(contentsOf: Data("WEBDAV \(url.absoluteString) \(disk.user) \(disk.password)\n".utf8))
+            } }
+        }
+    }
     server.send(urls: sends)
     for (dir, url) in targeted { server.send(urls: [url], toFolder: dir) }
-    server.start(); withExtendedLifetime(server) { dispatchMain() }
+    server.start(); withExtendedLifetime((server, dav)) { dispatchMain() }
 } catch { try? FileHandle.standardError.write(contentsOf: Data("Server failed: \(error)\n".utf8)); exit(1) }

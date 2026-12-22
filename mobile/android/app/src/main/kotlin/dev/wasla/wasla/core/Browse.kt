@@ -24,6 +24,7 @@ class Browse(private val root: File) {
         val all = children(folder); val truncated = all.size > 5000
         val frames = mutableListOf<JSONObject>(); var entries = JSONArray()
         fun frame(more: Boolean) = Messages.message("fs_entries").put("req", req).put("entries", entries).put("more", more).put("truncated", truncated)
+            .put("free", folder.usableSpace).put("total", folder.totalSpace)
         for (file in all.take(5000)) {
             val entry = JSONObject().put("name", file.name).put("dir", file.isDirectory).put("size", if (file.isDirectory) 0 else file.length()).put("time", file.lastModified())
             entries.put(entry)

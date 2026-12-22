@@ -64,6 +64,45 @@ class InteropTest {
         return KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, "interop-pass".toCharArray()) }.keyManagers.first()
     }
 
+    /** A phone serving Finder's requests from a temporary folder until the stop file appears. Run with `--webdav`. */
+    @Test fun disk() {
+        val uri = System.getenv("WASLA_INTEROP_DISK_URI")
+        assumeTrue("WASLA_INTEROP_DISK_URI is not set", !uri.isNullOrBlank())
+        val root = java.io.File(System.getenv("WASLA_INTEROP_DISK_ROOT")!!)
+        val stop = java.io.File(System.getenv("WASLA_INTEROP_DISK_STOP")!!)
+        val peer = Pairing.parse(uri!!)
+        val directory = Files.createTempDirectory("wasla-disk-phone").toFile()
+        val workers = java.util.concurrent.Executors.newCachedThreadPool()
+        try {
+            val tls = TlsClient(testKeys(directory))
+            val address = Address(peer.hosts.first(), peer.port)
+            tls.connect(address, peer.fingerprint) { }.use { socket ->
+                val output = socket.getOutputStream()
+                fun send(message: org.json.JSONObject) = synchronized(output) { Frames.write(output, message) }
+                send(Messages.hello("Wasla JVM disk", peer.code))
+                assertEquals("welcome", Frames.read(socket.inputStream).getString("type"))
+                send(Messages.message("status").put("battery", 50).put("charging", false))
+                socket.soTimeout = 1000
+                val reader = FrameReader()
+                var ping = System.nanoTime()
+                while (!stop.exists()) {
+                    if ((System.nanoTime() - ping) / 1_000_000 > 5000) { send(Messages.message("ping")); ping = System.nanoTime() }
+                    val m = try { reader.poll(socket.inputStream) } catch (_: java.net.SocketTimeoutException) { null } ?: continue
+                    when (m.getString("type")) {
+                        "ping" -> send(Messages.message("pong"))
+                        "fs_list" -> workers.execute {
+                            try { Browse(root).listing(m.getString("req"), m.getString("path")).forEach { send(it) } }
+                            catch (e: BrowseFailure) { send(Messages.message("fs_error").put("req", m.getString("req")).put("reason", e.reason)) }
+                        }
+                        in DiskRequest.types -> workers.execute {
+                            DiskRequest.run(m, Disk(root), { tls.connect(address, peer.fingerprint) { } }, ::send)
+                        }
+                    }
+                }
+            }
+        } finally { workers.shutdownNow(); directory.deleteRecursively() }
+    }
+
     @Test fun pairPingReconnect() {
         val uri = System.getenv("WASLA_INTEROP_URI")
         assumeTrue("WASLA_INTEROP_URI is not set", !uri.isNullOrBlank())

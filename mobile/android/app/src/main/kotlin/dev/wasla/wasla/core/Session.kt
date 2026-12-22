@@ -138,7 +138,7 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
             if (message != null) {
                 when (message.getString("type")) {
                     "ping" -> write(s, Messages.message("pong"))
-                    "fs_list", "fs_get" -> host.browseMessage(message)
+                    "fs_list", "fs_get", "fs_read", "fs_write", "fs_mkdir", "fs_delete", "fs_move" -> host.browseMessage(message)
                     "file_offer", "file_cancel" -> host.fileMessage(message)
                     "notif_dismiss", "notif_reply" -> host.notificationMessage(message)
                     "pong", "file_accept", "file_get", "file_data", "file_done", "file_error" -> {}

@@ -21,6 +21,8 @@ class ConnectionService : Service(), SessionHost {
     private val transferCommands = java.util.concurrent.Executors.newSingleThreadExecutor()
     // Listing must stay quick, so hashing files for a download has its own thread.
     private val browseCommands = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val diskCommands = java.util.concurrent.Executors.newCachedThreadPool()
+    private lateinit var tls: TlsClient
     private val hashCommands = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val updatePending = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -59,7 +61,7 @@ class ConnectionService : Service(), SessionHost {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Wasla:transfer").apply { setReferenceCounted(false) }
         wifiLock = (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager)
             .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Wasla:transfer").apply { setReferenceCounted(false) }
-        val tls = TlsClient(Identity.keyManager())
+        tls = TlsClient(Identity.keyManager())
         storage = TransferStorage(this)
         transferCommands.execute { try { storage.cleanupPending() } catch (_: Exception) { } }
         transfers = Transfers(storage.root, tls, storage::publish, ::transfersChanged) { session?.sendControl(it) }
@@ -132,6 +134,7 @@ class ConnectionService : Service(), SessionHost {
     private fun publish() { sink?.success(snapshot()); lastError = null }
     fun browsingDisabled() { transfers.cancelBrowse() }
     override fun browseMessage(message: org.json.JSONObject) {
+        if (message.getString("type") in DiskRequest.types) return diskMessage(message)
         val peer = saved()?.id ?: return
         browseCommands.execute {
             if (saved()?.id != peer) return@execute
@@ -151,6 +154,17 @@ class ConnectionService : Service(), SessionHost {
             } catch (e: Exception) {
                 send(Messages.message("fs_error").put("req", req).put("reason", if (e is BrowseFailure) e.reason else "io"))
             }
+        }
+    }
+    /** Finder's reads and changes. The Mac limits how many run at once. */
+    private fun diskMessage(message: org.json.JSONObject) {
+        val pairing = saved() ?: return
+        diskCommands.execute {
+            val reason = FileAccess(this).reason()
+            if (reason != null) send(Messages.message("fs_error").put("req", message.optString("req")).put("reason", reason))
+            else DiskRequest.run(message, Disk(Environment.getExternalStorageDirectory()), {
+                tls.connect(pairing.last ?: Address(pairing.hosts.first(), pairing.port), pairing.fingerprint) { }
+            }, ::send)
         }
     }
     private fun queueBrowsed(peer: String, browse: Browse, source: Browse.Source) {
@@ -261,6 +275,7 @@ class ConnectionService : Service(), SessionHost {
         transferCommands.shutdown()
         browseCommands.shutdownNow()
         hashCommands.shutdownNow()
+        diskCommands.shutdownNow()
         transfers.close()
         if (heartbeatWakeLock.isHeld) heartbeatWakeLock.release()
         if (transferWakeLock.isHeld) transferWakeLock.release()

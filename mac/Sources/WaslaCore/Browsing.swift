@@ -13,6 +13,9 @@ public struct FileListing: Sendable, Equatable, Codable {
     public let path: String
     public let entries: [RemoteEntry]
     public let truncated: Bool
+    /// Bytes on the phone's storage, when the phone says.
+    public var free: Int64? = nil
+    public var total: Int64? = nil
 }
 struct BrowseWire: Codable {
     var type: String
@@ -24,6 +27,8 @@ struct BrowseWire: Codable {
     var truncated: Bool?
     var count: Int?
     var reason: String?
+    var free: Int64?
+    var total: Int64?
     struct Entry: Codable { let name: String; let dir: Bool; let size: Int64; let time: Double }
 }
 final class BrowseGroup {
@@ -90,7 +95,7 @@ struct BrowseState {
         }
         item.truncated = item.truncated || wire.truncated == true
         if more { pending[wire.req] = item }
-        else { pending[wire.req] = nil; callback(.success(FileListing(path: item.path!, entries: item.entries, truncated: item.truncated))) }
+        else { pending[wire.req] = nil; callback(.success(FileListing(path: item.path!, entries: item.entries, truncated: item.truncated, free: wire.free, total: wire.total))) }
     }
     private mutating func fail(_ req: String, _ error: BrowseError) {
         guard let item = pending.removeValue(forKey: req) else { return }
