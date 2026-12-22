@@ -98,6 +98,11 @@ class _FeatureCardsState extends State<FeatureCards> with WidgetsBindingObserver
         const Text('See who is calling, and reject or silence the call from the Mac.'),
         TextButton(onPressed: () => _run('allowCalls'), child: const Text('Allow')),
       ]),
+    if (_status['smsAllowed'] == false)
+      _card('Messages on your Mac', [
+        const Text('Read your SMS on the Mac and send from it.'),
+        TextButton(onPressed: () => _run('allowSms'), child: const Text('Allow')),
+      ]),
   ];
   List<Widget> _settings() => [
     Card(

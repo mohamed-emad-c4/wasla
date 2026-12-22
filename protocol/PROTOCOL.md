@@ -195,5 +195,13 @@ All on the control connection, after `welcome`. A receiver ignores a type it doe
 | `call_cmd` | Mac → phone | `action`: `reject` \| `silence` |
 | `call_result` | phone → Mac | `action`, `ok` (bool) |
 
+| `sms_threads` | Mac → phone | `req`, optional `before` (ms) for older ones |
+| `sms_thread_list` | phone → Mac | `req`, `items`: `{thread, address, name, snippet, time, unread}` newest first, `more`. Or `reason`: `not_allowed` \| `io` |
+| `sms_list` | Mac → phone | `req`, `thread`, optional `before` (ms) |
+| `sms_messages` | phone → Mac | `req`, `items`: `{id, body, time, out}` newest first, `more`. Or `reason` |
+| `sms_send` | Mac → phone | `req`, `to` (phone number), `text` (1..1600) |
+| `sms_result` | phone → Mac | `req`, `ok`; when not ok, `reason`: `not_allowed` \| `no_service` \| `invalid` \| `failed` |
+| `sms_changed` | phone → Mac | none: a message arrived or was sent |
+
 A gallery download is a normal `fs_get` with the item's `path`, under the same "File browsing" gate. Automatic
 photo transfer and scans are normal F2 phone-to-Mac transfers (`dir` = `Wasla Photos` for automatic photos).

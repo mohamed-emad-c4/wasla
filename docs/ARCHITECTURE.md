@@ -68,6 +68,14 @@
 | ريموت | AppleScript للصوت، وCGEvent للأسهم (إذن Accessibility) | أزرار |
 | المكالمات | إشعار بزرارين | إشعار المكالمة من NotificationListener، و`TelecomManager.endCall` |
 
+## مميزات F16–F19
+| الميزة | على الماك | على الموبايل |
+| --- | --- | --- |
+| SMS | قسم Messages | `content://sms` و`SmsManager`، وإذن READ_SMS وSEND_SMS وREAD_CONTACTS |
+| تطبيق في شباك | `scrcpy --new-display --start-app` | Wireless debugging |
+| Finder | سيرفر WebDAV على 127.0.0.1 بيترجم لـ `fs_*` | رسايل كتابة جديدة تحت نفس بوابة File browsing |
+| الكاميرا | `scrcpy --video-source=camera` | Wireless debugging، أندرويد 12+ |
+
 ## القرارات
 
 | القرار | المقترح | البديل | السبب | الحالة |

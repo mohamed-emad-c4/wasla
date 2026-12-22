@@ -25,12 +25,13 @@ import WaslaCore
     var gallery: Gallery?
     var remote: PhoneRemote?
     var calls: Calls?
+    var texts: TextMessages?
     init() {
         do {
             server = try Server(transferUpdate: { [weak self] transfers in
                 Task { @MainActor in self?.transfers = transfers }
             }) { [weak self] status in
-                Task { @MainActor in self?.status = status; if !status.connected { self?.calls?.disconnected() }; self?.statusChanged?() }
+                Task { @MainActor in self?.status = status; if !status.connected { self?.calls?.disconnected(); self?.texts?.disconnected() }; self?.statusChanged?() }
             }
             if let server {
                 clipboard = ClipboardSync(server: server)
@@ -40,6 +41,7 @@ import WaslaCore
                 gallery = Gallery(server: server)
                 remote = PhoneRemote(server: server)
                 calls = Calls(server: server)
+                texts = TextMessages(server: server)
                 phoneFeatures = PhoneFeatures(server: server)
                 notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
             }

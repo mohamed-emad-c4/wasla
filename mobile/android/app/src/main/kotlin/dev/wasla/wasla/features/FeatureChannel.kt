@@ -24,7 +24,8 @@ fun registerFeatureChannel(activity: Activity, messenger: BinaryMessenger) {
             when (call.method) {
                 "status" -> result.success(mapOf("tileRequest" to (Build.VERSION.SDK_INT >= 33),
                     "autoPhotos" to AutoPhotosSettings(activity).enabled, "filesAllowed" to FileAccess(activity).allowed,
-                    "callsAllowed" to callPermissions.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }))
+                    "callsAllowed" to callPermissions.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
+                    "smsAllowed" to smsPermissions.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }))
                 "setAutoPhotos" -> {
                     AutoPhotosSettings(activity).enabled = call.arguments as Boolean
                     ConnectionService.instance?.autoPhotosChanged()
@@ -32,6 +33,7 @@ fun registerFeatureChannel(activity: Activity, messenger: BinaryMessenger) {
                 }
                 "scan" -> { activity.startActivity(Intent(activity, ScanActivity::class.java)); result.success(null) }
                 "allowCalls" -> { activity.requestPermissions(callPermissions, 43); result.success(null) }
+                "allowSms" -> { activity.requestPermissions(smsPermissions, 44); result.success(null) }
                 "remote" -> {
                     val service = ConnectionService.instance
                     if (service == null || !service.connected) result.error("wasla", "Not connected to your Mac.", null)
