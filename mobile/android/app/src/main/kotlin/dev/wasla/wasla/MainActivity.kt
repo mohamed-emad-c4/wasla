@@ -31,9 +31,22 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "unpair" -> {
-                        ConnectionService.instance?.unpair() ?: PairingStore(this).clear()
+                        ConnectionService.instance?.unpair() ?: run {
+                            val storage = TransferStorage(this)
+                            storage.root.listFiles()?.forEach { it.delete() }
+                            PairingStore(this).clear()
+                            Thread { try { storage.cleanupPending(true) } catch (_: Exception) { } }.start()
+                        }
                         result.success(null)
                     }
+                    "cancelTransfer" -> {
+                        val id = (call.arguments as? String) ?: (call.arguments as Map<*, *>)["id"] as String
+                        require(java.util.UUID.fromString(id).toString() == id)
+                        ConnectionService.instance?.cancelTransfer(id)
+                        result.success(null)
+                    }
+                    "clearTransfers" -> { ConnectionService.instance?.clearTransfers(); result.success(null) }
+                    "openDownloads" -> { startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)); result.success(null) }
                     "battery" -> {
                         startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
                         result.success(null)
@@ -54,6 +67,6 @@ class MainActivity : FlutterActivity() {
     }
     private fun snapshot(): Map<String, Any?> = ConnectionService.instance?.snapshot() ?: mapOf(
         "paired" to (PairingStore(this).read() != null), "name" to PairingStore(this).read()?.name,
-        "status" to "Connecting", "batteryExempt" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+        "status" to "Connecting", "transfers" to emptyList<Map<String, Any?>>(), "batteryExempt" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
     override fun onDestroy() { ConnectionService.sink = null; super.onDestroy() }
 }

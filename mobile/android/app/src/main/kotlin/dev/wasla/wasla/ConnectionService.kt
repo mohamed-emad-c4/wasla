@@ -13,6 +13,15 @@ class ConnectionService : Service(), SessionHost {
     private lateinit var connectivity: ConnectivityManager
     private var session: Session? = null
     private lateinit var heartbeatWakeLock: PowerManager.WakeLock
+    private lateinit var transferWakeLock: PowerManager.WakeLock
+    private lateinit var wifiLock: android.net.wifi.WifiManager.WifiLock
+    private lateinit var transfers: Transfers
+    private lateinit var storage: TransferStorage
+    private val transferCommands = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private val updatePending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val reported = mutableSetOf<String>()
+    private val progressNotifications = mutableSetOf<Int>()
     @Volatile private var state = "Connecting"
     @Volatile private var lastError: String? = null
     // Android reports capability changes for things like signal strength, so only a real change of
@@ -41,9 +50,18 @@ class ConnectionService : Service(), SessionHost {
         startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         heartbeatWakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Wasla:heartbeat").apply { setReferenceCounted(false) }
+        transferWakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Wasla:transfer").apply { setReferenceCounted(false) }
+        wifiLock = (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager)
+            .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Wasla:transfer").apply { setReferenceCounted(false) }
+        val tls = TlsClient(Identity.keyManager())
+        storage = TransferStorage(this)
+        transferCommands.execute { try { storage.cleanupPending() } catch (_: Exception) { } }
+        transfers = Transfers(storage.root, tls, storage::publish, ::transfersChanged) { session?.sendControl(it) }
         instance = this
-        session = Session(this, TlsClient(Identity.keyManager()), Build.MODEL)
+        session = Session(this, tls, Build.MODEL)
         connectivity.registerDefaultNetworkCallback(callback)
+        transfersChanged()
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // This service is private. Pairing input originates solely in the in-app scanner bridge.
@@ -55,9 +73,21 @@ class ConnectionService : Service(), SessionHost {
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun saved() = store.read()
-    override fun save(pairing: Pairing) { store.write(pairing) }
-    override fun forgetLocally() { store.clear() }
-    override fun forget() { store.clear(); Handler(mainLooper).post { if (instance === this) { publish(); stopSelf() } } }
+    override fun save(pairing: Pairing) {
+        val previous = store.read()
+        if (previous != null && (previous.id != pairing.id || previous.fingerprint != pairing.fingerprint)) {
+            // Handshake only: durably discard the old peer's queue before saving a new peer.
+            transfers.unpair()
+            transferCommands.execute { try { storage.cleanupPending(true) } catch (_: Exception) { } }
+        }
+        store.write(pairing)
+    }
+    override fun forgetLocally() {
+        // Persist cancellation before forgetting pairing, including if the process dies during unpair.
+        transfers.unpair(); store.clear()
+        transferCommands.execute { try { storage.cleanupPending(true) } catch (_: Exception) { } }
+    }
+    override fun forget() { forgetLocally(); Handler(mainLooper).post { if (instance === this) { publish(); stopSelf() } } }
     override fun wifi(): Boolean = connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     override fun discover(id: String) = discovery.find(id)
     @android.annotation.SuppressLint("WakelockTimeout")
@@ -76,19 +106,89 @@ class ConnectionService : Service(), SessionHost {
         }
     }
     fun snapshot(): Map<String, Any?> = mapOf("paired" to (saved() != null), "name" to saved()?.name, "status" to state, "error" to lastError,
+        "transfers" to transfers.snapshot(),
         "batteryExempt" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
     private fun publish() { sink?.success(snapshot()); lastError = null }
+    override fun fileMessage(message: org.json.JSONObject) { transfers.message(message) }
+    override fun dataPeer(peer: Pairing?) { transferCommands.execute { transfers.connected(peer) } }
+    fun queue(offer: FileOffer, latch: java.util.concurrent.CountDownLatch, failure: (Exception) -> Unit) {
+        val peer = saved()?.id
+        transferCommands.execute {
+            try { check(peer != null && saved()?.id == peer); transfers.enqueue(offer) }
+            catch (e: Exception) { failure(e) }
+            finally { latch.countDown() }
+        }
+    }
+    fun cancelTransfer(id: String) { transferCommands.execute { transfers.cancel(id) } }
+    fun clearTransfers() { transferCommands.execute { transfers.clear() } }
+    @android.annotation.SuppressLint("WakelockTimeout")
+    private fun transfersChanged() {
+        if (!updatePending.compareAndSet(false, true)) return
+        main.postDelayed({
+            updatePending.set(false)
+            if (instance !== this) return@postDelayed
+            val all = transfers.snapshot()
+            val active = all.filter { it["state"] == "active" }
+            if (active.isNotEmpty()) {
+                if (!transferWakeLock.isHeld) transferWakeLock.acquire()
+                if (!wifiLock.isHeld) wifiLock.acquire()
+            } else {
+                if (transferWakeLock.isHeld) transferWakeLock.release()
+                if (wifiLock.isHeld) wifiLock.release()
+            }
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(1, notification())
+            val activeIds = active.map { transferNotificationId(it["id"] as String) }.toSet()
+            (progressNotifications - activeIds).forEach { manager.cancel(it) }
+            progressNotifications.clear(); progressNotifications.addAll(activeIds)
+            active.forEach { item ->
+                val total = item["total"] as Long; val done = item["done"] as Long
+                manager.notify(transferNotificationId(item["id"] as String),
+                    Notification.Builder(this, "connection").setSmallIcon(R.drawable.ic_connection)
+                        .setContentTitle(item["name"] as String)
+                        .setContentText("${if (item["direction"] == "in") "Receiving" else "Sending"}: $done / $total bytes")
+                        .setProgress(1000, if (total == 0L) 1000 else ((done.toDouble() / total) * 1000).toInt(), false)
+                        .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(downloadsIntent()).build())
+            }
+            all.filter { it["state"] in listOf("done", "failed", "cancelled") }.forEach { item ->
+                val id = item["id"] as String
+                if (reported.add(id)) manager.notify(transferNotificationId(id),
+                    Notification.Builder(this, "connection").setSmallIcon(R.drawable.ic_connection)
+                        .setContentTitle(item["name"] as String).setContentText("${item["state"]}${item["reason"]?.let { ": $it" } ?: ""}")
+                        .setAutoCancel(true).setContentIntent(downloadsIntent()).build())
+            }
+            publish()
+        }, 200)
+    }
+    private fun transferNotificationId(id: String) = id.hashCode().let { if (it == 1) 2 else it }
+    private fun downloadsIntent(): PendingIntent = PendingIntent.getActivity(this, 10,
+        Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     fun unpair() { session?.unpair() }
     private fun notification(): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(this, "connection").setSmallIcon(R.drawable.ic_connection).setContentTitle("Wasla")
-            .setContentText(state).setOngoing(true).setContentIntent(open).setCategory(Notification.CATEGORY_SERVICE).build()
+        val active = if (::transfers.isInitialized) transfers.snapshot().firstOrNull { it["state"] == "active" } else null
+        val builder = Notification.Builder(this, "connection").setSmallIcon(R.drawable.ic_connection).setContentTitle("Wasla")
+            .setContentText(active?.let { "${it["name"]}: ${it["done"]} / ${it["total"]} bytes" } ?: state)
+            .setOngoing(true).setContentIntent(open).setCategory(Notification.CATEGORY_SERVICE)
+        active?.let {
+            val total = it["total"] as Long; val done = it["done"] as Long
+            builder.setProgress(1000, if (total == 0L) 1000 else ((done.toDouble() / total) * 1000).toInt(), false)
+        }
+        return builder.build()
     }
     override fun onDestroy() {
         instance = null
         connectivity.unregisterNetworkCallback(callback)
         discovery.close(); session?.close(); session = null
+        transferCommands.shutdown()
+        transfers.close()
         if (heartbeatWakeLock.isHeld) heartbeatWakeLock.release()
+        if (transferWakeLock.isHeld) transferWakeLock.release()
+        if (wifiLock.isHeld) wifiLock.release()
+        main.removeCallbacksAndMessages(null)
+        val notifications = getSystemService(NotificationManager::class.java)
+        progressNotifications.forEach { notifications.cancel(it) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
     companion object {

@@ -4,6 +4,8 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 
 interface SessionHost {
+    fun fileMessage(message: org.json.JSONObject) {}
+    fun dataPeer(peer: Pairing?) {}
     fun saved(): Pairing?
     fun save(pairing: Pairing)
     fun forget()
@@ -24,6 +26,8 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
     private var stoppedForRePair = false
     private var unpairRequested = false
     private val backoff = Backoff()
+    private val commands = java.util.concurrent.ConcurrentLinkedQueue<org.json.JSONObject>()
+    fun sendControl(message: org.json.JSONObject) { commands.add(message) }
     private val worker = Thread({ try { loop() } catch (_: InterruptedException) { } }, "Wasla connection").apply { start() }
 
     fun pair(pairing: Pairing) = synchronized(lock) { pending = pairing; stoppedForRePair = false; change() }
@@ -76,6 +80,7 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
                         synchronized(lock) {
                             if (!current(g) || unpairRequested) error("Cancelled")
                             host.save(pairing.copy(code = null, name = first.getString("name"), last = address))
+                            host.dataPeer(pairing.copy(code = null, last = address))
                             pending = null; connected = true; backoff.reset(); host.status("Connected")
                         }
                         welcomed = true
@@ -83,7 +88,7 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
                         break
                     } catch (e: Rejected) { throw e }
                     catch (e: Exception) { if (welcomed) throw e }
-                    finally { finishUnpair(); synchronized(lock) { connected = false; socket?.close(); socket = null } }
+                    finally { finishUnpair(); synchronized(lock) { connected = false; host.dataPeer(null); commands.clear(); socket?.close(); socket = null } }
                 }
             } catch (e: Rejected) {
                 synchronized(lock) {
@@ -102,6 +107,7 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
         var received = System.nanoTime(); var ping = received
         while (current(g)) {
             if (synchronized(lock) { unpairRequested }) return
+            while (true) { val command = commands.poll() ?: break; Frames.write(s.getOutputStream(), command) }
             val now = System.nanoTime()
             if ((now - received) / 1_000_000 >= 25000) throw SocketTimeoutException("Peer silent")
             if ((now - ping) / 1_000_000 >= 10000) { Frames.write(s.getOutputStream(), Messages.message("ping")); ping = now }
@@ -110,6 +116,7 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
             if (message != null) {
                 when (message.getString("type")) {
                     "ping" -> Frames.write(s.getOutputStream(), Messages.message("pong"))
+                    "file_offer", "file_cancel" -> host.fileMessage(message)
                     "unpair" -> { synchronized(lock) { if (current(g)) { host.forget(); generation++; host.status("Connecting") } }; return }
                 }
                 received = System.nanoTime()

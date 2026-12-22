@@ -37,6 +37,16 @@ object Messages {
         when (m.getString("type")) {
             "hello" -> { version(m); require(m.get("name") is String); if (m.has("code")) require(m.get("code") is String) }
             "welcome" -> { version(m); require(m.get("name") is String); UUID.fromString(m.getString("id")) }
+            "file_offer" -> FileOffer.parse(m)
+            "file_accept", "file_get", "file_data", "file_done", "file_error", "file_cancel" -> {
+                val id = m.getString("id"); require(UUID.fromString(id).toString() == id)
+                if (m.getString("type") in listOf("file_accept", "file_get", "file_data")) {
+                    val offset = m.get("offset"); require(offset is Int || offset is Long)
+                    require((offset as Number).toLong() in 0..(1L shl 50))
+                }
+                if (m.getString("type") == "file_done") require(m.get("name") is String)
+                if (m.getString("type") == "file_error") require(m.getString("reason") in listOf("cancelled", "no_space", "hash_mismatch", "not_found", "changed", "io", "busy"))
+            }
             "reject" -> require(m.getString("reason") in listOf("not_paired", "bad_code", "bad_version"))
         }
         return m
