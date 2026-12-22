@@ -1,0 +1,121 @@
+package dev.wasla.wasla.core
+
+import java.net.Socket
+import java.net.SocketTimeoutException
+
+interface SessionHost {
+    fun saved(): Pairing?
+    fun save(pairing: Pairing)
+    fun forget()
+    fun forgetLocally() = forget()
+    fun wifi(): Boolean
+    fun discover(id: String): List<Address>
+    fun status(value: String, error: String? = null)
+}
+
+/** One worker for the service lifetime. Commands cancel its socket and wake its wait. */
+class Session(private val host: SessionHost, private val tls: ConnectionClient, private val phoneName: String) : AutoCloseable {
+    private val lock = Object()
+    private var running = true
+    private var generation = 0L
+    private var pending: Pairing? = null
+    private var socket: Socket? = null
+    private var connected = false
+    private var stoppedForRePair = false
+    private var unpairRequested = false
+    private val backoff = Backoff()
+    private val worker = Thread({ try { loop() } catch (_: InterruptedException) { } }, "Wasla connection").apply { start() }
+
+    fun pair(pairing: Pairing) = synchronized(lock) { pending = pairing; stoppedForRePair = false; change() }
+    fun networkChanged() = synchronized(lock) { change() }
+    fun unpair() = synchronized(lock) {
+        pending = null
+        unpairRequested = true
+        generation++; backoff.reset()
+        host.forgetLocally()
+        // The worker sends the protocol message before the service is stopped.
+        // Cancelling an unconnected socket makes offline unpair prompt.
+        if (!connected) socket?.close()
+        lock.notifyAll()
+    }
+    private fun finishUnpair() = synchronized(lock) {
+        if (!unpairRequested) return@synchronized
+        if (connected) try { socket?.let { Frames.write(it.getOutputStream(), Messages.message("unpair")) } } catch (_: Exception) { }
+        unpairRequested = false; pending = null; host.forget(); stoppedForRePair = false; change()
+        host.status("Connecting")
+    }
+    private fun change() { generation++; backoff.reset(); socket?.close(); lock.notifyAll() }
+    private fun current(g: Long) = synchronized(lock) { running && generation == g }
+    private fun pause(ms: Long, g: Long) = synchronized(lock) { if (running && generation == g && !unpairRequested) lock.wait(ms) }
+    private fun loop() {
+        while (synchronized(lock) { running }) {
+            finishUnpair()
+            val (g, pairing) = synchronized(lock) { generation to (pending ?: host.saved()) }
+            if (pairing == null || synchronized(lock) { stoppedForRePair }) { pause(0, g); continue }
+            if (!host.wifi()) { host.status("Waiting for Wi-Fi"); pause(0, g); continue }
+            host.status("Connecting")
+            try {
+                val addresses = (host.discover(pairing.id) + listOfNotNull(pairing.last) + pairing.hosts.map { Address(it, pairing.port) }).distinct()
+                var welcomed = false
+                for (address in addresses) {
+                    if (!current(g)) break
+                    try {
+                        val s = tls.connect(address, pairing.fingerprint) { candidate ->
+                            synchronized(lock) { if (!current(g)) { candidate.close(); error("Cancelled") }; socket = candidate }
+                        }
+                        Frames.write(s.getOutputStream(), Messages.hello(phoneName, pairing.code))
+                        val first = Frames.read(s.getInputStream())
+                        if (first.getString("type") == "reject") {
+                            val reason = first.getString("reason")
+                            synchronized(lock) {
+                                if (current(g) && pending == null && reason == "not_paired") { stoppedForRePair = true; host.status("Needs pairing again") }
+                            }
+                            throw Rejected(reason)
+                        }
+                        require(first.getString("type") == "welcome" && first.getString("id") == pairing.id)
+                        synchronized(lock) {
+                            if (!current(g) || unpairRequested) error("Cancelled")
+                            host.save(pairing.copy(code = null, name = first.getString("name"), last = address))
+                            pending = null; connected = true; backoff.reset(); host.status("Connected")
+                        }
+                        welcomed = true
+                        keepAlive(s, g)
+                        break
+                    } catch (e: Rejected) { throw e }
+                    catch (e: Exception) { if (welcomed) throw e }
+                    finally { finishUnpair(); synchronized(lock) { connected = false; socket?.close(); socket = null } }
+                }
+            } catch (e: Rejected) {
+                synchronized(lock) {
+                    if (current(g) && pending != null) { pending = null; host.status("Connecting", "Pairing failed: ${e.message}. Scan a fresh QR code.") }
+                }
+            } catch (_: Exception) { }
+            if (current(g) && !synchronized(lock) { stoppedForRePair }) {
+                host.status(if (host.wifi()) "Connecting" else "Waiting for Wi-Fi")
+                synchronized(lock) { if (current(g)) pause(backoff.nextMillis(), g) }
+            }
+        }
+    }
+    private fun keepAlive(s: Socket, g: Long) {
+        val reader = FrameReader()
+        s.soTimeout = 1000
+        var received = System.nanoTime(); var ping = received
+        while (current(g)) {
+            if (synchronized(lock) { unpairRequested }) return
+            val now = System.nanoTime()
+            if ((now - received) / 1_000_000 >= 25000) throw SocketTimeoutException("Peer silent")
+            if ((now - ping) / 1_000_000 >= 10000) { Frames.write(s.getOutputStream(), Messages.message("ping")); ping = now }
+            s.soTimeout = (25000 - (now - received) / 1_000_000).toInt().coerceIn(1, 1000)
+            val message = try { reader.poll(s.getInputStream()) } catch (_: SocketTimeoutException) { null }
+            if (message != null) {
+                when (message.getString("type")) {
+                    "ping" -> Frames.write(s.getOutputStream(), Messages.message("pong"))
+                    "unpair" -> { synchronized(lock) { if (current(g)) { host.forget(); generation++; host.status("Connecting") } }; return }
+                }
+                received = System.nanoTime()
+            }
+        }
+    }
+    override fun close() { synchronized(lock) { running = false; change() }; worker.interrupt(); worker.join() }
+    private class Rejected(reason: String) : Exception(reason)
+}

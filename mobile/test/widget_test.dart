@@ -1,30 +1,49 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:wasla/bridge.dart';
 import 'package:wasla/main.dart';
 
+class FakeBridge implements ConnectionBridge {
+  FakeBridge(this.value);
+  final ConnectionState value;
+  bool batteryRequested = false;
+  @override
+  Future<ConnectionState> state() async => value;
+  @override
+  Stream<ConnectionState> get events => const Stream.empty();
+  @override
+  Future<void> pair(String scannedUri) async {}
+  @override
+  Future<void> unpair() async {}
+  @override
+  Future<void> battery() async { batteryRequested = true; }
+  @override
+  Future<void> notifications() async {}
+  @override
+  Future<void> cameraSettings() async {}
+}
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('unpaired shows QR instructions only', (tester) async {
+    await tester.pumpWidget(WaslaApp(bridge: FakeBridge(const ConnectionState())));
+    await tester.pumpAndSettle();
+    expect(find.text('Scan QR'), findsOneWidget);
+    expect(find.textContaining('same Wi-Fi'), findsOneWidget);
+    expect(find.text('Unpair'), findsNothing);
+  });
+  testWidgets('paired shows Mac, status and background setup', (tester) async {
+    final bridge = FakeBridge(const ConnectionState(paired: true, name: 'My Mac', status: 'Connected'));
+    await tester.pumpWidget(WaslaApp(bridge: bridge));
+    await tester.pumpAndSettle();
+    expect(find.text('My Mac'), findsOneWidget);
+    expect(find.text('Connected'), findsOneWidget);
+    expect(find.text('Unpair'), findsOneWidget);
+    await tester.ensureVisible(find.text('Allow background connection'));
+    await tester.tap(find.text('Allow background connection'));
+    expect(bridge.batteryRequested, isTrue);
+  });
+  testWidgets('battery setup disappears after exemption', (tester) async {
+    await tester.pumpWidget(WaslaApp(bridge: FakeBridge(const ConnectionState(paired: true, name: 'Mac', batteryExempt: true))));
+    await tester.pumpAndSettle();
+    expect(find.text('Keep Wasla connected'), findsNothing);
   });
 }

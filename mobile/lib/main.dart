@@ -1,122 +1,135 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'package:flutter/material.dart' hide ConnectionState;
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'bridge.dart';
 
-void main() {
-  runApp(const MyApp());
+void main() => runApp(WaslaApp(bridge: NativeBridge()));
+
+class WaslaApp extends StatelessWidget {
+  const WaslaApp({super.key, required this.bridge});
+  final ConnectionBridge bridge;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Wasla',
+    theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF005764)).copyWith(secondary: const Color(0xFF0082FF))),
+    home: HomeScreen(bridge: bridge),
+  );
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  // This widget is the root of your application.
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, required this.bridge});
+  final ConnectionBridge bridge;
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
-    );
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  ConnectionState _state = const ConnectionState();
+  StreamSubscription<ConnectionState>? _subscription;
+  bool _pairing = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _subscription = widget.bridge.events.listen(_update, onError: (Object error) => _error(error));
+    _refresh();
+    widget.bridge.notifications().catchError((Object error) => _error(error));
   }
-}
-
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
-  @override
-  State<MyHomePage> createState() => _MyHomePageState();
-}
-
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
-
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
+  Future<void> _refresh() async {
+    try { _update(await widget.bridge.state()); } catch (error) { _error(error); }
   }
-
+  void _update(ConnectionState state) {
+    if (!mounted) return;
+    setState(() { _state = state; if (state.paired || state.error != null) _pairing = false; });
+    if (state.error != null) _error(state.error!);
+  }
+  void _error(Object error) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+  }
   @override
-  Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+  Future<void> _scan() async {
+    final uri = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ScannerScreen(bridge: widget.bridge)));
+    if (uri == null || !mounted) return;
+    setState(() => _pairing = true);
+    try { await widget.bridge.pair(uri); } catch (error) { if (mounted) setState(() => _pairing = false); _error(error); }
+  }
+  @override
+  void dispose() { WidgetsBinding.instance.removeObserver(this); _subscription?.cancel(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Wasla')),
+    body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const SizedBox(height: 32),
+        Icon(_state.paired ? Icons.devices_rounded : Icons.qr_code_rounded, size: 80, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(height: 24),
+        if (!_state.paired) ...[
+          Text('Connect to your Mac', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          const Text('Connect both devices to the same Wi-Fi. Open Wasla on your Mac and scan its pairing QR code.', textAlign: TextAlign.center),
+          const SizedBox(height: 24),
+          FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan QR')),
+          if (_pairing) const Padding(padding: EdgeInsets.all(16), child: Text('Connecting to your Mac…', textAlign: TextAlign.center)),
+        ] else ...[
+          Text(_state.name, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          Text(_state.status, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 24),
+          if (_state.status == 'Needs pairing again') FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan QR')),
+          OutlinedButton(onPressed: () async { try { await widget.bridge.unpair(); await _refresh(); } catch (error) { _error(error); } }, child: const Text('Unpair')),
+          if (!_state.batteryExempt) ...[
+            const SizedBox(height: 24),
+            Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Keep Wasla connected', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              const Text('Allow Wasla to run without battery optimization so it can reconnect while the app is closed.'),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: () async { try { await widget.bridge.battery(); } catch (error) { _error(error); } }, child: const Text('Allow background connection')),
+              const SizedBox(height: 12),
+              const Text('Samsung: add Wasla to “Never sleeping apps” in Battery settings.'),
+            ]))),
           ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
+        ],
+      ],
+    )))),
+  );
+}
+
+class ScannerScreen extends StatefulWidget {
+  const ScannerScreen({super.key, required this.bridge});
+  final ConnectionBridge bridge;
+  @override
+  State<ScannerScreen> createState() => _ScannerScreenState();
+}
+
+class _ScannerScreenState extends State<ScannerScreen> {
+  final _controller = MobileScannerController(formats: [BarcodeFormat.qrCode]);
+  bool _returned = false;
+  @override
+  void dispose() { _controller.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scan QR')),
+    body: Column(children: [
+      const Padding(padding: EdgeInsets.all(20), child: Text('Point your camera at the pairing QR code in Wasla on your Mac.')),
+      Expanded(child: MobileScanner(
+        controller: _controller,
+        onDetect: (capture) {
+          for (final barcode in capture.barcodes) {
+            final value = barcode.rawValue;
+            if (value != null && !_returned) { _returned = true; Navigator.of(context).pop(value); break; }
+          }
+        },
+        errorBuilder: (context, error) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(error.errorCode == MobileScannerErrorCode.permissionDenied ? 'Camera access is needed to scan your Mac’s QR code. Allow Camera in Wasla’s app settings, then return and try again.' : 'The camera could not start. Close the scanner and try again.'),
+          const SizedBox(height: 16),
+          TextButton(onPressed: () async { await widget.bridge.cameraSettings(); }, child: const Text('Open app settings')),
+        ]))),
+      )),
+    ]),
+  );
 }

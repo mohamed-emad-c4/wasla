@@ -1,0 +1,188 @@
+import Foundation
+import Network
+import Security
+import Darwin
+
+public struct ServerStatus: Sendable {
+    public let uri: String?
+    public let peer: String?
+    public let connected: Bool
+    public let error: String?
+}
+// Every mutable field, including connection state, belongs to queue.
+public final class Server: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "dev.wasla.server")
+    private let identity: Identity
+    private let name: String
+    private let loopbackQR: Bool
+    private var pairing: PairingState
+    private var listener: NWListener?
+    private var monitor: NWPathMonitor?
+    private var timer: DispatchSourceTimer?
+    private var connections: [UUID: Link] = [:]
+    private var active: UUID?
+    private var port: UInt16 = 0
+    private var generation = 0
+    private var running = false
+    private var lastError: String?
+    private let update: @Sendable (ServerStatus) -> Void
+    private struct Link {
+        let connection: NWConnection
+        var fingerprint: String?
+        var authenticated = false
+        var closing = false
+        let created = Date()
+        var received = Date()
+    }
+    public init(directory: URL = Identity.defaultDirectory, name: String = Host.current().localizedName ?? "Mac", loopbackQR: Bool = false, update: @escaping @Sendable (ServerStatus) -> Void) throws {
+        identity = try Identity(directory: directory); self.name = name; self.loopbackQR = loopbackQR; self.update = update
+        let peerURL = directory.appendingPathComponent("peer.json")
+        if FileManager.default.fileExists(atPath: peerURL.path) { pairing = PairingState(peer: try JSONDecoder().decode(Peer.self, from: Data(contentsOf: peerURL))) }
+        else { pairing = PairingState() }
+        try pairing.refresh()
+    }
+    public func start() { queue.async { guard !self.running else { return }; self.running = true; self.startLocked(); let m = NWPathMonitor(); self.monitor = m; m.pathUpdateHandler = { [weak self] _ in self?.recover() }; m.start(queue: self.queue)
+        let t = DispatchSource.makeTimerSource(queue: self.queue); self.timer = t; t.schedule(deadline: .now() + 1, repeating: 1); t.setEventHandler { [weak self] in self?.tick() }; t.resume()
+    } }
+    public func stop() { queue.async {
+        self.running = false; self.generation += 1; self.monitor?.cancel(); self.monitor = nil
+        self.timer?.cancel(); self.timer = nil; self.listener?.cancel(); self.listener = nil
+        for id in Array(self.connections.keys) { self.drop(id) }
+    } }
+    public func recover() { queue.async { self.restart() } }
+    public func forget() { queue.async {
+        if let id = self.active { self.send(Message("unpair"), to: id, close: true) }
+        self.pairing.forget()
+        do { try self.persist(); try self.pairing.refresh() } catch { self.listener?.cancel(); self.listener = nil }
+        self.active = nil; self.publish()
+    } }
+    private func persist() throws {
+        let url = identity.directory.appendingPathComponent("peer.json")
+        if let peer = pairing.peer {
+            try JSONEncoder().encode(peer).write(to: url, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        } else if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
+    private func restart() {
+        guard running else { return }
+        generation += 1; listener?.cancel(); listener = nil
+        for id in Array(connections.keys) { drop(id) }; port = 0; startLocked()
+    }
+    private func startLocked(fallback: Bool = false) {
+        guard running, listener == nil else { return }
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
+        sec_protocol_options_set_local_identity(tls.securityProtocolOptions, sec_identity_create(identity.identity)!)
+        sec_protocol_options_set_peer_authentication_required(tls.securityProtocolOptions, true)
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
+            let t = sec_trust_copy_ref(trust).takeRetainedValue()
+            complete((SecTrustCopyCertificateChain(t) as? [SecCertificate])?.isEmpty == false)
+        }, queue)
+        let parameters = NWParameters(tls: tls)
+        do {
+            let l = try NWListener(using: parameters, on: fallback ? .any : NWEndpoint.Port(rawValue: 47821)!)
+            listener = l; let token = generation
+            l.service = NWListener.Service(name: "Wasla-" + identity.id, type: "_wasla._tcp", txtRecord: NWTXTRecord(["id": identity.id, "v": "1"]))
+            l.newConnectionHandler = { [weak self] c in self?.accept(c) }
+            l.stateUpdateHandler = { [weak self] state in
+                guard let self, token == self.generation else { return }
+                switch state {
+                case .ready: self.lastError = nil; self.port = l.port?.rawValue ?? 0; self.publish()
+                case .failed(let error), .waiting(let error):
+                    self.lastError = error.localizedDescription; self.publish()
+                    self.generation += 1; l.cancel(); self.listener = nil; self.port = 0
+                    self.queue.asyncAfter(deadline: .now() + 1) { self.startLocked(fallback: true) }
+                default: break
+                }
+            }
+            l.start(queue: queue)
+        } catch { lastError = error.localizedDescription; publish(); queue.asyncAfter(deadline: .now() + 1) { self.startLocked(fallback: true) } }
+    }
+    private func accept(_ c: NWConnection) {
+        guard connections.values.filter({ !$0.authenticated }).count < 8 else { c.cancel(); return }
+        let id = UUID(); connections[id] = Link(connection: c)
+        c.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                guard let metadata = c.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata else { self.drop(id); return }
+                var fp: String?
+                sec_protocol_metadata_access_peer_certificate_chain(metadata.securityProtocolMetadata) { cert in
+                    if fp == nil { fp = Identity.fingerprint(sec_certificate_copy_ref(cert).takeRetainedValue()) }
+                }
+                guard let fp else { self.drop(id); return }
+                self.connections[id]?.fingerprint = fp; self.readHeader(id)
+            case .failed, .cancelled: self.drop(id)
+            default: break
+            }
+        }; c.start(queue: queue)
+    }
+    private func readHeader(_ id: UUID) {
+        guard connections[id]?.closing == false else { return }
+        connections[id]?.connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self] data, _, done, error in
+            guard let self else { return }
+            guard error == nil, !done, let data, let count = try? Framing.length(data) else { self.drop(id); return }
+            self.connections[id]?.connection.receive(minimumIncompleteLength: count, maximumLength: count) { [weak self] data, _, done, error in
+                guard let self else { return }
+                guard error == nil, let data, data.count == count, let message = try? Framing.decode(data) else { self.drop(id); return }
+                self.handle(message, id: id)
+                if done { self.drop(id) } else { self.readHeader(id) }
+            }
+        }
+    }
+    private func handle(_ m: Message, id: UUID) {
+        guard let link = connections[id], !link.closing, let fp = link.fingerprint else { return }
+        connections[id]?.received = Date()
+        if !link.authenticated {
+            guard m.type == "hello" else { drop(id); return }
+            let previous = pairing
+            if let reason = pairing.hello(m, fingerprint: fp) { send(Message("reject", reason: reason), to: id, close: true); publish(); return }
+            do { try persist() } catch { pairing = previous; drop(id); return }
+            if let old = active, old != id { drop(old) }
+            active = id; connections[id]?.authenticated = true
+            send(Message("welcome", v: 1, name: name, id: identity.id), to: id); publish(); return
+        }
+        switch m.type {
+        case "ping": send(Message("pong"), to: id)
+        case "unpair":
+            pairing.forget()
+            do { try persist(); try pairing.refresh() } catch { listener?.cancel(); listener = nil }
+            drop(id); publish()
+        default: break
+        }
+    }
+    private func send(_ m: Message, to id: UUID, close: Bool = false) {
+        guard let data = try? Framing.encode(m) else { drop(id); return }
+        if close { connections[id]?.closing = true }
+        connections[id]?.connection.send(content: data, completion: .contentProcessed { [weak self] error in if close || error != nil { self?.drop(id) } })
+    }
+    private func drop(_ id: UUID) {
+        let c = connections.removeValue(forKey: id); c?.connection.cancel()
+        if active == id { active = nil; publish() }
+    }
+    private func tick() {
+        let now = Date()
+        for (id, link) in connections where now.timeIntervalSince(link.authenticated ? link.received : link.created) >= (link.authenticated ? 25 : 10) { drop(id) }
+        if pairing.peer == nil && (pairing.code == nil || now >= pairing.expires) { try? pairing.refresh(now: now); publish() }
+    }
+    private func publish() {
+        let hosts = loopbackQR ? ["127.0.0.1"] : Self.hosts()
+        let uri = port > 0 && pairing.code != nil && !hosts.isEmpty ? PairingURI(fingerprint: identity.fingerprint, hosts: hosts, port: port, code: pairing.code!, id: identity.id, name: name).string : nil
+        update(ServerStatus(uri: uri, peer: pairing.peer?.name, connected: active != nil, error: lastError))
+    }
+    private static func hosts() -> [String] {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return [] }; defer { freeifaddrs(list) }
+        var result = Set<String>(); var item = list
+        while let p = item {
+            defer { item = p.pointee.ifa_next }
+            let i = p.pointee; let flags = Int32(i.ifa_flags); let name = String(cString: i.ifa_name)
+            guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0, flags & IFF_POINTOPOINT == 0, !name.hasPrefix("utun"), let addr = i.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) else { continue }
+            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let host = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self); let parts = host.split(separator: ".").compactMap { Int($0) }
+            if parts.count == 4 && (parts[0] == 10 || (parts[0] == 172 && (16...31).contains(parts[1])) || (parts[0] == 192 && parts[1] == 168)) { result.insert(host) }
+        }
+        return result.sorted()
+    }
+}
