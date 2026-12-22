@@ -22,8 +22,6 @@ public enum Scrcpy {
         case .app: options += ["audio=false", "new_display=1080x1920/360", "vd_destroy_content=false"]
         case let .camera(front, microphone):
             options += ["video_source=camera", "camera_facing=" + (front ? "front" : "back"), "camera_size=1280x720", "control=false"]
-            // A browser that joins later can only start at a key frame.
-            options += ["video_codec_options=i-frame-interval=1"]
             options += microphone ? ["audio_source=mic", "audio_codec=raw"] : ["audio=false"]
         }
         return ["shell", "CLASSPATH=" + devicePath, "app_process", "/", "com.genymobile.scrcpy.Server", version] + options

@@ -57,8 +57,6 @@ private final class Socket: @unchecked Sendable {
 /// One run of the server on the phone. Set the handlers, then `start` off the main thread.
 public final class ScrcpySession: @unchecked Sendable {
     public var onVideo: (@Sendable (CMSampleBuffer) -> Void)?
-    /// The encoder's own bytes. A config packet (SPS and PPS) comes before the key frame it belongs to.
-    public var onPacket: (@Sendable (Data, Bool) -> Void)?
     public var onSize: (@Sendable (Int, Int) -> Void)?
     /// 48 kHz, stereo, 16-bit little-endian.
     public var onAudio: (@Sendable (Data) -> Void)?
@@ -163,7 +161,6 @@ public final class ScrcpySession: @unchecked Sendable {
             case let .size(width, height): onSize?(width, height)
             case let .packet(config, time, length):
                 guard let payload = socket.read(length) else { return end() }
-                onPacket?(payload, config)
                 if config { decoder.configure(payload) }
                 else if let sample = decoder.sample(payload, time: time) { onVideo?(sample) }
             }

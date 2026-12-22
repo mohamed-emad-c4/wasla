@@ -16,8 +16,8 @@ iconutil -c icns "$TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns
 cp ../design/logo/export/macos/MenuBarIcon*.png "$APP/Contents/Resources/"
 cp vendor/scrcpy/scrcpy-server "$APP/Contents/Resources/"
 cp vendor/scrcpy/LICENSE "$APP/Contents/Resources/scrcpy-LICENSE"
+# A bundle built over an older one must not keep the extension that was removed.
 rm -rf "$APP/Contents/Resources/chrome-extension"
-cp -R chrome-extension "$APP/Contents/Resources/chrome-extension"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

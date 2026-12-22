@@ -69,7 +69,6 @@ var lists: [String] = [], gets: [String] = []
 var targeted: [(String, URL)] = []
 var photos = false
 var webdav = false
-var browserToken: String?
 var i = 1
 var valid = true
 while i < args.count {
@@ -79,7 +78,6 @@ while i < args.count {
     let value = URL(fileURLWithPath: args[i + 1])
     switch args[i] {
     case "--state-dir": directory = value
-    case "--browser-camera": browserToken = args[i + 1]
     case "--downloads": downloads = value
     case "--send": sends.append(value)
     case "--list": lists.append(args[i + 1])
@@ -90,27 +88,6 @@ while i < args.count {
     default: valid = false
     }
     i += 2
-}
-// A test source for the Chrome extension: an H.264 file (Annex B) looped, and a tone. No phone involved.
-if let browserToken, let path = ProcessInfo.processInfo.environment["WASLA_H264"] {
-    let camera = BrowserCamera(token: browserToken, origins: [ProcessInfo.processInfo.environment["WASLA_ORIGIN"] ?? ""])
-    let units = H264Samples.units(try! Data(contentsOf: URL(fileURLWithPath: path)))
-    try! camera.start()
-    let start = Data([0, 0, 0, 1])
-    var config = Data(), frames: [Data] = [], pending = Data()
-    for unit in units {
-        let type = unit.first! & 0x1f
-        if type == 7 || type == 8 { if frames.isEmpty { config += start + unit } }
-        else if type == 1 || type == 5 { frames.append(pending + start + unit); pending = Data() }
-        else { pending += start + unit }
-    }
-    print("FRAMES \(frames.count) CODEC \(BrowserCamera.codecName(config) ?? "none")")
-    var tone = Data()
-    for i in 0..<1600 { let v = Int16(sin(Double(i) * 2 * .pi * 480 / 48000) * 8000).littleEndian; withUnsafeBytes(of: v) { tone.append(contentsOf: $0); tone.append(contentsOf: $0) } }
-    while true {
-        camera.video(config, config: true)
-        for frame in frames { camera.video(frame, config: false); camera.audio(tone); Thread.sleep(forTimeInterval: 1.0 / 30) }
-    }
 }
 guard let directory, valid, i == args.count else {
     try? FileHandle.standardError.write(contentsOf: Data("Usage: wasla-devserver --state-dir DIR [--downloads DIR] [--send FILE] [--list PATH] [--get PATH] [--send-to DIR FILE]... [--photos] [--webdav]\n".utf8)); exit(2)

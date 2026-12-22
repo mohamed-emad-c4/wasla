@@ -14,15 +14,12 @@ import WaslaCore
     var frontCamera = false
     var microphone = true
     var hearMicrophone = false { didSet { audio.muted = !hearMicrophone } }
-    private(set) var extensionFolder: URL?
     private let server: Server
     @ObservationIgnored private var windows: [Kind: PhoneWindow] = [:]
-    @ObservationIgnored private var browser: BrowserCamera?
     @ObservationIgnored private let audio = PhonePlayer()
     init(server: Server) {
         self.server = server
         audio.muted = true
-        startBrowserCamera()
     }
 
     static func adb() -> String? {
@@ -64,15 +61,14 @@ import WaslaCore
             let session = ScrcpySession(adb: adb, serial: serial, server: file, source: source)
             let window = PhoneWindow(session: session, title: title, portrait: kind != .camera)
             if kind == .camera {
-                let browser = self.browser, audio = self.audio
-                session.onPacket = { browser?.video($0, config: $1) }
-                session.onAudio = { browser?.audio($0); audio.play($0) }
+                let audio = self.audio
+                session.onAudio = { audio.play($0) }
             }
             session.onEnd = { [weak self] reason in Task { @MainActor in self?.message = reason; self?.windows[kind]?.close() } }
             window.closed = { [weak self] in
                 guard let self else { return }
                 self.windows[kind] = nil; self.open.remove(kind)
-                if kind == .camera { self.browser?.ended(); self.audio.stop() }
+                if kind == .camera { self.audio.stop() }
                 Task.detached { session.stop() }
             }
             do {
@@ -123,32 +119,6 @@ import WaslaCore
             return nil
         }.value
     }
-
-    // MARK: the Chrome extension
-
-    private func startBrowserCamera() {
-        guard Bundle.main.bundleIdentifier != nil, let source = Bundle.main.url(forResource: "chrome-extension", withExtension: nil),
-              let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-        let folder = support.appendingPathComponent("Wasla/ChromeExtension")
-        let key = "browserCameraToken"
-        let token = UserDefaults.standard.string(forKey: key) ?? (UUID().uuidString + UUID().uuidString)
-        UserDefaults.standard.set(token, forKey: key)
-        do {
-            // Refreshed at every launch, so an update of Wasla updates the extension on its next reload.
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            for file in try FileManager.default.contentsOfDirectory(at: source, includingPropertiesForKeys: nil) where file.lastPathComponent != "config.js" {
-                try Data(contentsOf: file).write(to: folder.appendingPathComponent(file.lastPathComponent), options: .atomic)
-            }
-            let config = folder.appendingPathComponent("config.js")
-            try Data("self.WASLA_CONFIG = { port: \(BrowserCamera.port), token: \"\(token)\" };\n".utf8).write(to: config, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: config.path)
-            let browser = BrowserCamera(token: token, origins: ["chrome-extension://" + Self.extensionID])
-            try browser.start()
-            self.browser = browser; extensionFolder = folder
-        } catch { message = "The Chrome camera could not start: \(error.localizedDescription)" }
-    }
-    /// Fixed by the key in the extension's manifest.
-    static let extensionID = "blajiiglanhfoinagbciaglmejoochia"
 }
 
 /// Plays 48 kHz stereo 16-bit samples. Muted unless asked: next to the phone it would echo.
@@ -363,16 +333,6 @@ struct CameraView: View {
                 else { Button("Turn camera on") { mirror.show(.camera, title: "Phone camera") }.disabled(!connected || mirror.busy) }
             }
             MirrorStatus(mirror: mirror)
-            if let folder = mirror.extensionFolder {
-                GroupBox("Use it in Google Meet and Zoom (Chrome)") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Once: open chrome://extensions in Chrome, turn on Developer mode, choose Load unpacked, and pick this folder:")
-                        Text(folder.path).textSelection(.enabled).font(.caption.monospaced())
-                        Button("Show folder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
-                        Text("Then turn the camera on here and choose “Wasla phone” in the meeting. It works in Chrome only, not in the Zoom app.")
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
             Spacer()
         }
     }
