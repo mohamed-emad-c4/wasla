@@ -24,6 +24,7 @@ fun registerFeatureChannel(activity: Activity, messenger: BinaryMessenger) {
                     ConnectionService.instance?.autoPhotosChanged()
                     result.success(null)
                 }
+                "scan" -> { activity.startActivity(Intent(activity, ScanActivity::class.java)); result.success(null) }
                 "sendClipboard" -> { activity.startActivity(Intent(activity, ClipboardActivity::class.java)); result.success(null) }
                 "addClipboardTile" -> {
                     if (Build.VERSION.SDK_INT >= 33) activity.getSystemService(StatusBarManager::class.java).requestAddTileService(

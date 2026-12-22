@@ -69,6 +69,10 @@ class _FeatureCardsState extends State<FeatureCards> with WidgetsBindingObserver
     ),
   );
   List<Widget> _home() => [
+    _card('Scan to Mac', [
+      const Text('Photograph a paper and it arrives in Downloads on your Mac as a PDF.'),
+      FilledButton.tonalIcon(onPressed: () => _run('scan'), icon: const Icon(Icons.document_scanner_outlined), label: const Text('Scan document')),
+    ]),
     _card('Clipboard', [
       const Text('What you copy on the Mac arrives here by itself. To send yours, tap below or use the Quick Settings tile.'),
       Wrap(spacing: 8, children: [

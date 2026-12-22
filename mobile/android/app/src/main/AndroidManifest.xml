@@ -39,6 +39,7 @@
             </intent-filter>
         </service>
         <activity android:name=".features.ClipboardActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".features.ScanActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <service android:name=".features.ClipboardTile" android:exported="true" android:label="Send clipboard" android:icon="@drawable/ic_connection"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
