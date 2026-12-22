@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mac window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#0060c0}a:hover{color:#004a94}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:1080px;height:700px;box-sizing:border-box;display:flex;background:#ffffff;color:#16252b;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,system-ui,sans-serif;font-size:13px;border:1px solid #c9d3d8;border-radius:12px;overflow:hidden">
+
+<nav style="width:216px;flex:none;background:#eef3f5;border-right:1px solid #dbe3e7;padding:14px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div aria-hidden="true" style="display:flex;gap:8px;padding:0 4px 14px">
+<div style="width:12px;height:12px;border-radius:50%;background:#ff5f57"></div><div style="width:12px;height:12px;border-radius:50%;background:#febc2e"></div><div style="width:12px;height:12px;border-radius:50%;background:#28c840"></div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:0 6px 14px">
+<svg width="34" height="34" viewBox="0 0 256 256" role="img" aria-label="Wasla logo" style="border-radius:8px;background:linear-gradient(135deg,#005764,#0082ff)"><g fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"><path d="M52 104V82Q52 69 65 69H191Q204 69 204 82V178H95"/><path d="M95 182H214"/><rect x="42" y="104" width="53" height="89" rx="11"/><path d="M121 112H179M166 101L179 112 166 123M180 140H122M123 130L112 141 123 152"/></g></svg>
+<div style="font-size:16px;font-weight:700">Wasla</div>
+</div>
+<sc-for list="{{nav}}" as="n" hint-placeholder-count="5">
+<button onClick="{{n.go}}" style="{{n.style}}">{{n.label}}</button>
+</sc-for>
+<div style="margin-top:auto;background:#ffffff;border:1px solid #dbe3e7;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:3px">
+<div style="font-weight:600">Galaxy A16</div>
+<div style="display:flex;align-items:center;gap:6px;color:#146c3a"><span style="width:8px;height:8px;border-radius:50%;background:#1f9d55"></span>Connected over Wi-Fi</div>
+</div>
+</nav>
+
+<main style="flex:1;min-width:0;display:flex;flex-direction:column">
+
+<sc-if value="{{isFiles}}" hint-placeholder-val="{{true}}">
+<header style="display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid #e3e9ec">
+<div style="flex:1;min-width:0"><h1 style="margin:0;font-size:17px">Phone files</h1><div style="color:#52656d">Internal storage › Download</div></div>
+<input aria-label="Search files" placeholder="Search" style="width:180px;height:30px;border:1px solid #c9d3d8;border-radius:7px;padding:0 10px;font:inherit">
+<button style="height:30px;padding:0 14px;border:1px solid #c9d3d8;border-radius:7px;background:#fff">Upload to phone…</button>
+<button style="height:30px;padding:0 14px;border:0;border-radius:7px;background:#0066cc;color:#fff;font-weight:600">Download</button>
+</header>
+<div style="display:flex;flex:1;min-height:0">
+<div style="width:160px;flex:none;border-right:1px solid #e3e9ec;padding:10px;display:flex;flex-direction:column;gap:2px">
+<div style="color:#52656d;font-size:11px;font-weight:600;padding:4px 8px">ON YOUR PHONE</div>
+<button style="text-align:left;border:0;background:#dcebfa;border-radius:6px;padding:6px 8px">Download</button>
+<button style="text-align:left;border:0;background:none;padding:6px 8px">Camera</button>
+<button style="text-align:left;border:0;background:none;padding:6px 8px">Screenshots</button>
+<button style="text-align:left;border:0;background:none;padding:6px 8px">Documents</button>
+<button style="text-align:left;border:0;background:none;padding:6px 8px">WhatsApp media</button>
+<button style="text-align:left;border:0;background:none;padding:6px 8px">All folders</button>
+</div>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column">
+<div style="display:flex;padding:8px 20px;color:#52656d;font-size:11px;font-weight:600;border-bottom:1px solid #e3e9ec"><div style="flex:1">NAME</div><div style="width:150px">MODIFIED</div><div style="width:80px;text-align:right">SIZE</div></div>
+<sc-for list="{{files}}" as="f" hint-placeholder-count="7">
+<div style="{{f.style}}"><div style="flex:1;min-width:0;display:flex;align-items:center;gap:10px"><span style="width:36px;height:22px;border-radius:5px;background:#e4eef2;color:#005764;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center">{{f.kind}}</span>{{f.name}}</div><div style="width:150px;color:#52656d">{{f.date}}</div><div style="width:80px;text-align:right;color:#52656d">{{f.size}}</div></div>
+</sc-for>
+<div style="margin:auto 20px 16px;border:1.5px dashed #8fb4cc;border-radius:10px;padding:18px;text-align:center;color:#3d5a68">Drop files here to send them to this folder. Drag files out to copy them to your Mac.</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isHome}}" hint-placeholder-val="{{false}}">
+<div style="padding:24px;display:flex;flex-direction:column;gap:18px">
+<h1 style="margin:0;font-size:20px">Galaxy A16</h1>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+<div style="border-radius:12px;padding:18px;background:linear-gradient(135deg,#005764,#0066cc);color:#fff;display:flex;flex-direction:column;gap:6px"><div style="font-size:16px;font-weight:700">Connected</div><div>Same Wi-Fi · encrypted</div></div>
+<div style="border-radius:12px;padding:18px;border:1px solid #dbe3e7;display:flex;flex-direction:column;gap:8px"><div style="font-weight:700">Send to phone</div><div style="color:#52656d">Drop a file anywhere on this window.</div><button style="align-self:flex-start;height:28px;padding:0 12px;border:1px solid #c9d3d8;border-radius:7px;background:#fff">Choose files…</button></div>
+<div style="border-radius:12px;padding:18px;border:1px solid #dbe3e7;display:flex;flex-direction:column;gap:8px"><div style="font-weight:700">Phone screen</div><div style="color:#52656d">View and control your phone.</div><button style="align-self:flex-start;height:28px;padding:0 12px;border:1px solid #c9d3d8;border-radius:7px;background:#fff">Show phone screen</button></div>
+</div>
+<div style="border:1px solid #dbe3e7;border-radius:12px;padding:16px 18px;display:flex;align-items:center;gap:14px"><div style="flex:1;min-width:0"><div style="font-weight:700">Clipboard</div><div style="color:#52656d">Text you copy on the Mac appears on your phone.</div></div><div style="background:#eef3f5;border-radius:7px;padding:8px 12px">“Meeting moved to 5 pm”</div></div>
+<div style="font-weight:700">Recent</div>
+<div style="border:1px solid #dbe3e7;border-radius:12px;padding:4px 18px">
+<div style="padding:10px 0;border-bottom:1px solid #eef2f4;display:flex"><span style="flex:1">invoice.pdf received from phone</span><a href="#show">Show in Finder</a></div>
+<div style="padding:10px 0;border-bottom:1px solid #eef2f4">holiday.mp4 sent to phone</div>
+<div style="padding:10px 0">WhatsApp · Ahmed: “On my way”</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isTransfers}}" hint-placeholder-val="{{false}}">
+<div style="padding:24px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center"><h1 style="margin:0;font-size:20px;flex:1">Transfers</h1><button style="height:28px;padding:0 12px;border:1px solid #c9d3d8;border-radius:7px;background:#fff">Clear finished</button></div>
+<div style="border:1px solid #dbe3e7;border-radius:12px;padding:14px 18px;display:flex;flex-direction:column;gap:8px"><div style="display:flex"><strong style="flex:1">holiday.mp4</strong><button style="border:0;background:none;color:#0060c0">Cancel</button></div><div style="height:6px;border-radius:3px;background:#e4eaed"><div style="width:62%;height:6px;border-radius:3px;background:#0066cc"></div></div><div style="color:#52656d">To phone · 434 MB of 700 MB</div></div>
+<div style="border:1px solid #dbe3e7;border-radius:12px;padding:14px 18px;display:flex;align-items:center"><div style="flex:1"><strong>invoice.pdf</strong><div style="color:#52656d">From phone · 240 KB · Finished</div></div><a href="#show">Show in Finder</a></div>
+<div style="border:1px solid #dbe3e7;border-radius:12px;padding:14px 18px;display:flex;align-items:center"><div style="flex:1"><strong>backup.zip</strong><div style="color:#a3261b">To phone · Not enough space on the phone</div></div><button style="height:28px;padding:0 12px;border:1px solid #c9d3d8;border-radius:7px;background:#fff">Try again</button></div>
+</div>
+</sc-if>
+
+<sc-if value="{{isNotifs}}" hint-placeholder-val="{{false}}">
+<div style="padding:24px;display:flex;flex-direction:column;gap:12px">
+<h1 style="margin:0;font-size:20px">Notifications</h1>
+<div style="border:1px solid #dbe3e7;border-radius:12px;padding:14px 18px;display:flex;flex-direction:column;gap:8px"><div style="color:#52656d">WhatsApp · now</div><strong>Ahmed</strong><div>On my way, ten minutes.</div><div style="display:flex;gap:8px"><input aria-label="Reply to Ahmed" placeholder="Reply…" style="flex:1;height:30px;border:1px solid #c9d3d8;border-radius:7px;padding:0 10px;font:inherit"><button style="height:30px;padding:0 14px;border:0;border-radius:7px;background:#0066cc;color:#fff">Send</button><button style="height:30px;padding:0 12px;border:1px solid #c9d3d8;border-radius:7px;background:#fff">Dismiss</button></div></div>
+<div style="border:1px solid #dbe3e7;border-radius:12px;padding:14px 18px;display:flex;align-items:center"><div style="flex:1"><div style="color:#52656d">Gmail · 12 min</div><strong>Your order has shipped</strong></div><button style="height:30px;padding:0 12px;border:1px solid #c9d3d8;border-radius:7px;background:#fff">Dismiss</button></div>
+<div style="color:#52656d">Choose which apps appear here from Wasla on your phone.</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isSettings}}" hint-placeholder-val="{{false}}">
+<div style="padding:24px;display:flex;flex-direction:column;gap:12px;max-width:560px">
+<h1 style="margin:0;font-size:20px">Settings</h1>
+<label style="display:flex;border-bottom:1px solid #e3e9ec;padding:12px 0"><span style="flex:1">Launch at login</span><input type="checkbox" checked></label>
+<label style="display:flex;border-bottom:1px solid #e3e9ec;padding:12px 0"><span style="flex:1">Send copied text to phone</span><input type="checkbox" checked></label>
+<label style="display:flex;border-bottom:1px solid #e3e9ec;padding:12px 0"><span style="flex:1">Show phone notifications</span><input type="checkbox" checked></label>
+<div style="display:flex;border-bottom:1px solid #e3e9ec;padding:12px 0"><span style="flex:1">Save received files to</span><span style="color:#52656d">Downloads</span></div>
+<button style="align-self:flex-start;height:30px;padding:0 14px;border:1px solid #c9d3d8;border-radius:7px;background:#fff;color:#a3261b">Forget this phone</button>
+</div>
+</sc-if>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["files","home","transfers","notifications","settings"],"default":"files"},"$preview":{"width":1080,"height":700}}'>
+class Component extends DCLogic {
+renderVals() {
+const s = (this.state && this.state.screen) || this.props.screen || 'files';
+const items = [['home','Home'],['files','Phone files'],['transfers','Transfers'],['notifications','Notifications'],['settings','Settings']];
+const base = 'text-align:left;border:0;border-radius:7px;padding:7px 10px;';
+const files = [['DIR','Invoices','Today 11:20','—'],['DIR','Telegram','Yesterday','—'],['PDF','invoice.pdf','Today 14:02','240 KB'],['IMG','receipt.jpg','Today 09:48','1.8 MB'],['VID','holiday.mp4','Dec 19','700 MB'],['ZIP','backup.zip','Dec 14','2.1 GB'],['APK','app-release.apk','Dec 11','48 MB']];
+return {
+nav: items.map(([id,label]) => ({ label, go: () => this.setState({ screen: id }), style: base + (id === s ? 'background:#0066cc;color:#fff;font-weight:600' : 'background:transparent;color:#16252b') })),
+files: files.map(([kind,name,date,size],i) => ({ kind, name, date, size, style: 'display:flex;align-items:center;padding:9px 20px;' + (i === 2 ? 'background:#dcebfa' : (i % 2 ? 'background:#f7f9fa' : '')) })),
+isFiles: s === 'files', isHome: s === 'home', isTransfers: s === 'transfers', isNotifs: s === 'notifications', isSettings: s === 'settings'
+};
+}
+}
+</script>
+</body>
+</html>
