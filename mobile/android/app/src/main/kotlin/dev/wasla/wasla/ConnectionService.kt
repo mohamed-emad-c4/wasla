@@ -73,6 +73,7 @@ class ConnectionService : Service(), SessionHost {
     private fun addFeatures() {
         features.add(ClipboardFeature(this))
         features.add(LinkFeature(this))
+        features.add(MediaFeature(this))
         features.add(PhoneStatus(this))
         features.add(FindPhone(this))
     }
