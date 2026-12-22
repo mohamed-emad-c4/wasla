@@ -4,27 +4,30 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'bridge.dart';
 import 'notifications.dart';
 import 'files.dart';
+import 'features.dart';
 
-void main() => runApp(WaslaApp(bridge: NativeBridge(), notifications: NativeNotificationsBridge(), files: NativeFilesBridge()));
+void main() => runApp(WaslaApp(bridge: NativeBridge(), notifications: NativeNotificationsBridge(), files: NativeFilesBridge(), features: NativeFeaturesBridge()));
 
 class WaslaApp extends StatelessWidget {
-  const WaslaApp({super.key, required this.bridge, this.notifications, this.files});
+  const WaslaApp({super.key, required this.bridge, this.notifications, this.files, this.features});
   final ConnectionBridge bridge;
   final NotificationsBridge? notifications;
   final FilesBridge? files;
+  final FeaturesBridge? features;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Wasla',
     theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF005764)).copyWith(secondary: const Color(0xFF0082FF))),
-    home: HomeScreen(bridge: bridge, notifications: notifications, files: files),
+    home: HomeScreen(bridge: bridge, notifications: notifications, files: files, features: features),
   );
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.bridge, this.notifications, this.files});
+  const HomeScreen({super.key, required this.bridge, this.notifications, this.files, this.features});
   final ConnectionBridge bridge;
   final NotificationsBridge? notifications;
   final FilesBridge? files;
+  final FeaturesBridge? features;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -137,6 +140,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             const Text('Wasla needs “All files access” so your Mac can open your folders.'),
             TextButton(onPressed: () => _action(widget.files!.openAccess), child: const Text('Allow access')),
           ]))),
+          if (widget.features != null) FeatureCards(bridge: widget.features!),
           if (widget.notifications != null) NotificationsCard(bridge: widget.notifications!, setupOnly: true),
           if (!_state.batteryExempt) ...[
             const SizedBox(height: 24),
@@ -159,6 +163,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             TextButton(onPressed: () => _action(widget.bridge.clearTransfers), child: const Text('Clear finished')),
           ],
           if (_tab == 2) ...[
+            if (widget.features != null) FeatureCards(bridge: widget.features!, settings: true),
             if (widget.notifications != null) NotificationsCard(bridge: widget.notifications!),
             if (_files.supported) Card(child: SwitchListTile(title: const Text('File browsing'), subtitle: const Text('Your Mac can open folders'), value: _files.enabled, onChanged: (value) => _action(() async { await widget.files!.setEnabled(value); await _refresh(); }))),
             Card(child: Column(children: [ListTile(title: Text('Paired with ${_state.name}')), OutlinedButton(onPressed: () async { try { await widget.bridge.unpair(); await _refresh(); } catch (error) { _error(error); } }, child: const Text('Unpair'))])),

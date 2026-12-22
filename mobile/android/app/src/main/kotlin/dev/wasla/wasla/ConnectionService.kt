@@ -71,6 +71,7 @@ class ConnectionService : Service(), SessionHost {
         transfersChanged()
     }
     private fun addFeatures() {
+        features.add(ClipboardFeature(this))
     }
     override fun featureMessage(message: org.json.JSONObject) { main.post { if (instance === this) features.forEach { it.message(message) } } }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -211,6 +212,7 @@ class ConnectionService : Service(), SessionHost {
     private fun transferNotificationId(id: String) = id.hashCode().let { if (it == 1) 2 else it }
     private fun downloadsIntent(): PendingIntent = PendingIntent.getActivity(this, 10,
         Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val connected get() = state == "Connected"
     fun unpair() { session?.unpair() }
     fun send(message: org.json.JSONObject) { session?.sendIfConnected(message) }
     override fun sessionReady() {

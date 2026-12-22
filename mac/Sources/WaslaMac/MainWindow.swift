@@ -66,7 +66,7 @@ struct MainWindow: View {
         case .notifications:
             VStack(alignment: .leading) { Text("Notifications").font(.title.bold()); ScrollView { LazyVStack(alignment: .leading) { ForEach(model.phoneNotifications) { NotificationRow(notification: $0, model: model); Divider() } } } }
         case .settings:
-            VStack(alignment: .leading, spacing: 20) { Text("Settings").font(.title.bold()); Toggle("Launch at login", isOn: Binding(get: { model.login }, set: { model.setLogin($0) })); Text("Save received files to: Downloads"); Button("Forget this phone") { confirmForget = true }.confirmationDialog("Forget this phone?", isPresented: $confirmForget) { Button("Forget phone", role: .destructive) { model.server?.forget() } } }
+            VStack(alignment: .leading, spacing: 20) { Text("Settings").font(.title.bold()); Toggle("Launch at login", isOn: Binding(get: { model.login }, set: { model.setLogin($0) })); Text("Save received files to: Downloads"); if let clipboard = model.clipboard { Toggle("Share clipboard with phone", isOn: Binding(get: { clipboard.enabled }, set: { clipboard.setEnabled($0) })); if !clipboard.note.isEmpty { Text(clipboard.note).font(.caption) } }; Button("Forget this phone") { confirmForget = true }.confirmationDialog("Forget this phone?", isPresented: $confirmForget) { Button("Forget phone", role: .destructive) { model.server?.forget() } } }
         }
     }
     var files: some View {

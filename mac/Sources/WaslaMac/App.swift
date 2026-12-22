@@ -17,6 +17,7 @@ import WaslaCore
     var statusChanged: (() -> Void)?
     var notificationsBlocked = false
     var notifications: MacNotifications?
+    var clipboard: ClipboardSync?
     init() {
         do {
             server = try Server(transferUpdate: { [weak self] transfers in
@@ -25,6 +26,7 @@ import WaslaCore
                 Task { @MainActor in self?.status = status; self?.statusChanged?() }
             }
             if let server {
+                clipboard = ClipboardSync(server: server)
                 notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
             }
             server?.onNotificationList { [weak self] list in Task { @MainActor in self?.phoneNotifications = list } }

@@ -37,6 +37,7 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) { result.error("wasla", e.message, null) }
         }
         registerNotificationChannel(this, engine.dartExecutor.binaryMessenger)
+        dev.wasla.wasla.features.registerFeatureChannel(this, engine.dartExecutor.binaryMessenger)
         EventChannel(engine.dartExecutor.binaryMessenger, "dev.wasla/connection/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink) { ConnectionService.sink = sink; sink.success(snapshot()) }
             override fun onCancel(arguments: Any?) { ConnectionService.sink = null }
