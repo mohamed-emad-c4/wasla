@@ -44,7 +44,16 @@ class InteropTest {
             }
             connect(peer.code).use { socket ->
                 // A feature message with a numeric id once made the Mac drop the connection.
-                Frames.write(socket.outputStream, Messages.message("photo_thumbnail").put("req", "r").put("id", 1000000123L).put("data", ""))
+                listOf(
+                    Messages.message("status").put("battery", 50).put("charging", false),
+                    Messages.message("media_state").put("available", true).put("playing", true).put("title", "t").put("artist", "a").put("app", "p"),
+                    Messages.message("call_state").put("ringing", false).put("active", false).put("caller", ""),
+                    Messages.message("ring_state").put("ringing", false),
+                    Messages.message("photos").put("req", "r").put("items", org.json.JSONArray()),
+                ).forEach { Frames.write(socket.outputStream, it) }
+                // As many full-size thumbnails as the gallery asks for.
+                val data = java.util.Base64.getEncoder().encodeToString(ByteArray(36_000).also { java.util.Random(1).nextBytes(it) })
+                repeat(60) { Frames.write(socket.outputStream, Messages.message("photo_thumbnail").put("req", "r").put("id", 1000000123L + it).put("data", data)) }
                 Frames.write(socket.outputStream, Messages.message("ping"))
                 while (Frames.read(socket.inputStream).getString("type") != "pong") { /* Offers are replayed after welcome. */ }
             }
