@@ -74,43 +74,69 @@ import WaslaCore
 struct GalleryView: View {
     let gallery: Gallery
     let connected: Bool
+    /// The photos come newest first, so a day is one run of them.
+    private var days: [(title: String, items: [PhotoItem])] {
+        var result: [(title: String, items: [PhotoItem])] = []
+        for item in gallery.items {
+            let title = Self.day(Date(timeIntervalSince1970: Double(item.time) / 1000))
+            if result.last?.title == title { result[result.count - 1].items.append(item) } else { result.append((title, [item])) }
+        }
+        return result
+    }
+    private static func day(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        return calendar.isDate(date, equalTo: Date(), toGranularity: .year) ? date.formatted(.dateTime.month(.wide).day()) : date.formatted(.dateTime.month(.wide).day().year())
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Photos").font(.title.bold()); Spacer()
-                Button("Refresh") { gallery.refresh() }.disabled(!connected)
-                Button("Download") { gallery.download() }.disabled(!connected || gallery.selection.isEmpty)
+        VStack(alignment: .leading, spacing: 14) {
+            PageHeader(symbol: "photo", title: "Photos", subtitle: gallery.selection.isEmpty ? "The newest photos on your phone" : "\(gallery.selection.count) selected") {
+                Button("Refresh", systemImage: "arrow.clockwise") { gallery.refresh() }.buttonStyle(.pill).disabled(!connected)
+                Button("Download", systemImage: "square.and.arrow.down") { gallery.download() }.buttonStyle(.primaryPill).disabled(!connected || gallery.selection.isEmpty)
             }
-            if !connected { Text("Phone is not connected.").foregroundStyle(.secondary) }
+            if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }
             else if gallery.loading && gallery.items.isEmpty { ProgressView("Loading photos…") }
-            if !gallery.message.isEmpty { Text(gallery.message).foregroundStyle(.secondary) }
+            if !gallery.message.isEmpty { Note(text: gallery.message) }
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
-                    ForEach(gallery.items) { item in
-                        let selected = gallery.selection.contains(item.id)
-                        Button { if selected { gallery.selection.remove(item.id) } else { gallery.selection.insert(item.id) } } label: {
-                            ZStack {
-                                Rectangle().fill(.quaternary)
-                                if let image = gallery.thumbnails[item.id] { Image(nsImage: image).resizable().scaledToFill() }
-                                else { Image(systemName: "photo").foregroundStyle(.secondary) }
-                            }
-                            .frame(height: 130).clipped().clipShape(RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: selected ? 4 : 0))
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(days, id: \.items.first?.id) { day in
+                        Text(day.title).font(.system(size: 13, weight: .bold)).accessibilityAddTraits(.isHeader)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {
+                            ForEach(day.items) { cell($0) }
                         }
-                        .buttonStyle(.plain).help(item.path)
-                        .onAppear { gallery.appeared(item.id) }
-                        .accessibilityLabel((item.path as NSString).lastPathComponent)
                     }
                 }.padding(4)
                 // Lazy, so it appears only once the end is scrolled to.
                 LazyVStack {
                     if gallery.more {
                         if gallery.loading { ProgressView().controlSize(.small) }
-                        else { Button("Load more") { gallery.loadMore() } }
+                        else { Button("Load more") { gallery.loadMore() }.buttonStyle(.pill) }
                         Color.clear.frame(height: 1).id(gallery.items.count).onAppear { gallery.loadMore() }
                     }
                 }
             }
         }.onAppear { if connected { gallery.refresh() } }
+    }
+    private func cell(_ item: PhotoItem) -> some View {
+        let selected = gallery.selection.contains(item.id)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Button { if selected { gallery.selection.remove(item.id) } else { gallery.selection.insert(item.id) } } label: {
+            Color.clear.frame(height: 130)
+                .overlay {
+                    ZStack {
+                        Rectangle().fill(Theme.track)
+                        if let image = gallery.thumbnails[item.id] { Image(nsImage: image).resizable().scaledToFill() }
+                        else { Image(systemName: "photo").foregroundStyle(Theme.mute) }
+                    }
+                }
+                .clipShape(shape).contentShape(shape)
+                .overlay(shape.strokeBorder(Color.accentColor, lineWidth: selected ? 3 : 0))
+                .overlay(alignment: .topTrailing) { if selected { Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(.white, Color.accentColor).padding(6) } }
+        }
+        .buttonStyle(.plain).help(item.path)
+        .onAppear { gallery.appeared(item.id) }
+        .accessibilityLabel((item.path as NSString).lastPathComponent)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

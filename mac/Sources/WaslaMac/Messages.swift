@@ -104,53 +104,76 @@ struct MessagesView: View {
     let connected: Bool
     private func date(_ time: Int64) -> String { Date(timeIntervalSince1970: Double(time) / 1000).formatted(date: .abbreviated, time: .shortened) }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Messages").font(.title.bold()); Spacer()
+        VStack(alignment: .leading, spacing: 14) {
+            PageHeader(symbol: "message", title: "Messages", subtitle: "SMS from your phone") {
                 if messages.loading { ProgressView().controlSize(.small) }
-                Button("Refresh") { messages.refresh() }.disabled(!connected)
-                Button("New message") { messages.compose() }
+                Button("Refresh", systemImage: "arrow.clockwise") { messages.refresh() }.buttonStyle(.pill).disabled(!connected)
+                Button("New message", systemImage: "square.and.pencil") { messages.compose() }.buttonStyle(.primaryPill)
             }
-            if !connected { Text("Phone is not connected.").foregroundStyle(.secondary) }
-            HStack(alignment: .top, spacing: 12) {
-                List {
-                    ForEach(messages.threads) { thread in
-                        Button { messages.select(thread) } label: {
-                            VStack(alignment: .leading) {
-                                HStack { Text(thread.title).bold().lineLimit(1); Spacer(); if thread.unread > 0 { Text("\(thread.unread)").font(.caption).foregroundStyle(.tint) } }
-                                Text(thread.snippet).lineLimit(1).foregroundStyle(.secondary)
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(.plain).listRowBackground(messages.open == thread.id ? Color.accentColor.opacity(0.15) : nil)
+            if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }
+            HStack(spacing: 14) {
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(messages.threads) { thread in row(thread) }
+                        if messages.moreThreads { Button("Older conversations") { messages.loadThreads(older: true) }.buttonStyle(.pill).padding(8) }
                     }
-                    if messages.moreThreads { Button("Older conversations") { messages.loadThreads(older: true) } }
-                }.frame(width: 230)
-                conversation
+                }.card(padding: 8).frame(width: 250).frame(maxHeight: .infinity, alignment: .top)
+                conversation.card(padding: 14)
             }
-            if !messages.note.isEmpty { Text(messages.note).foregroundStyle(.secondary) }
+            if !messages.note.isEmpty { Note(text: messages.note) }
         }.onAppear { if connected { messages.refresh() } }
     }
+    private func row(_ thread: SmsThread) -> some View {
+        Button { messages.select(thread) } label: {
+            HStack(spacing: 10) {
+                Text(String(thread.title.prefix(1)).uppercased()).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 36, height: 36).background(Theme.tint(thread.title), in: Circle()).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(thread.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                    Text(thread.snippet).font(.system(size: 12)).foregroundStyle(Theme.mute).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if thread.unread > 0 {
+                    Text("\(thread.unread)").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Theme.hex(0x0a6fd0), in: Capsule())
+                        .accessibilityLabel("\(thread.unread) unread")
+                }
+            }
+            .padding(9).contentShape(Rectangle())
+            .background(messages.open == thread.id ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }.buttonStyle(.plain)
+    }
     @ViewBuilder var conversation: some View {
-        if messages.open == nil { Text("Choose a conversation.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
-        else {
-            VStack(alignment: .leading) {
+        if messages.open == nil {
+            VStack(spacing: 10) {
+                Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 40, weight: .light)).accessibilityHidden(true)
+                Text("Choose a conversation.")
+            }.foregroundStyle(Theme.mute).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
                 if messages.open == 0 { TextField("Phone number", text: $messages.number).textFieldStyle(.roundedBorder) }
                 ScrollView {
-                    LazyVStack(spacing: 8) {
-                        if messages.moreMessages { Button("Older messages") { messages.loadMessages(older: true) } }
+                    LazyVStack(spacing: 10) {
+                        if messages.moreMessages { Button("Older messages") { messages.loadMessages(older: true) }.buttonStyle(.pill) }
                         ForEach(messages.messages.reversed()) { message in
-                            VStack(alignment: message.out ? .trailing : .leading, spacing: 2) {
-                                Text(message.body).textSelection(.enabled).padding(8)
-                                    .background(message.out ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
-                                Text(date(message.time)).font(.caption2).foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity, alignment: message.out ? .trailing : .leading)
+                            VStack(alignment: message.out ? .trailing : .leading, spacing: 3) {
+                                Text(message.body).font(.system(size: 13)).textSelection(.enabled)
+                                    .padding(.horizontal, 13).padding(.vertical, 9)
+                                    .foregroundStyle(message.out ? Color.white : Theme.ink)
+                                    .background(message.out ? AnyShapeStyle(Theme.brandFill) : AnyShapeStyle(Theme.chip), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                Text(date(message.time)).font(.system(size: 10.5)).foregroundStyle(Theme.mute)
+                            }
+                            .frame(maxWidth: .infinity, alignment: message.out ? .trailing : .leading)
+                            .padding(message.out ? .leading : .trailing, 60)
                         }
                     }
-                }.defaultScrollAnchor(.bottom)
-                HStack {
-                    TextField("Message", text: $messages.draft, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...4)
-                    Button("Send") { messages.send() }.disabled(!connected || !messages.canSend)
+                }.defaultScrollAnchor(.bottom).frame(maxHeight: .infinity)
+                HStack(spacing: 10) {
+                    TextField("Message", text: $messages.draft, axis: .vertical).textFieldStyle(.plain).lineLimit(1...4)
+                        .padding(.horizontal, 14).padding(.vertical, 9).background(Theme.chip, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    Button("Send", systemImage: "paperplane.fill") { messages.send() }.buttonStyle(.primaryPill).disabled(!connected || !messages.canSend)
                 }
-            }.frame(maxWidth: .infinity)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

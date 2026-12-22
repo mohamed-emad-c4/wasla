@@ -265,8 +265,8 @@ private struct PairingFields: View {
         HStack {
             TextField("IP address:port", text: $address).frame(width: 180)
             TextField("Pairing code", text: $code).frame(width: 110)
-            Button("Pair") { mirror.pair(address: address, code: code) }.disabled(address.isEmpty || code.isEmpty || mirror.busy)
-        }
+            Button("Pair") { mirror.pair(address: address, code: code) }.buttonStyle(.primaryPill).disabled(address.isEmpty || code.isEmpty || mirror.busy)
+        }.textFieldStyle(.roundedBorder)
     }
 }
 
@@ -274,24 +274,24 @@ struct MirrorStatus: View {
     let mirror: PhoneMirror
     var body: some View {
         if mirror.busy { ProgressView().controlSize(.small) }
-        if !mirror.message.isEmpty { Text(mirror.message).fixedSize(horizontal: false, vertical: true) }
+        if !mirror.message.isEmpty { Note(text: mirror.message) }
         if mirror.needsPairing { PairingFields(mirror: mirror) }
     }
 }
 
+/// Under the home hero: what the screen window is doing, when there is something to say.
 struct ScreenCard: View {
     let mirror: PhoneMirror
-    let connected: Bool
     var body: some View {
-        GroupBox("Phone screen") {
-            VStack(alignment: .leading) {
+        if mirror.busy || !mirror.message.isEmpty || mirror.needsPairing || mirror.open.contains(.screen) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Button("Show phone screen") { mirror.show(.screen, title: "Phone screen") }.disabled(!connected || mirror.busy)
-                    if mirror.open.contains(.screen) { Button("Close") { mirror.close(.screen) } }
+                    CardTitle("Phone screen")
+                    Spacer()
+                    if mirror.open.contains(.screen) { Button("Close", systemImage: "xmark") { mirror.close(.screen) }.buttonStyle(.pill) }
                 }
-                Text("Click and drag to touch, right-click or Escape for Back, ⌘V to paste.").font(.caption)
                 MirrorStatus(mirror: mirror)
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }.card()
         }
     }
 }
@@ -301,18 +301,28 @@ struct AppsView: View {
     let connected: Bool
     @State private var search = ""
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack { Text("Phone apps").font(.title.bold()); Spacer(); Button("Refresh") { mirror.loadApps() }.disabled(!connected || mirror.busy) }
-            Text("Each app opens in its own window. The phone's screen stays as it is.").foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            PageHeader(symbol: "square.grid.2x2", title: "Phone apps", subtitle: "Each app opens in its own window. The phone's screen stays as it is.") {
+                Button("Refresh", systemImage: "arrow.clockwise") { mirror.loadApps() }.buttonStyle(.pill).disabled(!connected || mirror.busy)
+            }
             MirrorStatus(mirror: mirror)
-            TextField("Search apps", text: $search).textFieldStyle(.roundedBorder)
-            List(mirror.apps.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.package.localizedCaseInsensitiveContains(search) }) { app in
-                HStack {
-                    VStack(alignment: .leading) { Text(app.name); Text(app.package).font(.caption).foregroundStyle(.secondary) }
-                    Spacer()
-                    if mirror.open.contains(.app(app.package)) { Button("Close") { mirror.close(.app(app.package)) } }
-                    Button("Open") { mirror.show(.app(app.package), title: app.name) }.disabled(!connected || mirror.busy)
-                }
+            SearchField(prompt: "Search apps", text: $search)
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 14) {
+                    ForEach(mirror.apps.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.package.localizedCaseInsensitiveContains(search) }) { app in
+                        VStack(spacing: 8) {
+                            Text(String(app.name.prefix(1)).uppercased()).font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
+                                .frame(width: 52, height: 52).background(Theme.tint(app.package), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                .accessibilityHidden(true)
+                            Text(app.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            Text(app.package).font(.system(size: 10.5)).foregroundStyle(Theme.mute).lineLimit(1).truncationMode(.middle)
+                            HStack(spacing: 6) {
+                                if mirror.open.contains(.app(app.package)) { Button("Close") { mirror.close(.app(app.package)) } }
+                                Button("Open") { mirror.show(.app(app.package), title: app.name) }.disabled(!connected || mirror.busy)
+                            }.buttonStyle(.pill)
+                        }.frame(maxWidth: .infinity).card(padding: 14).help(app.package)
+                    }
+                }.padding(2)
             }
         }.onAppear { if connected && mirror.apps.isEmpty { mirror.loadApps() } }
     }
@@ -322,18 +332,31 @@ struct CameraView: View {
     @Bindable var mirror: PhoneMirror
     let connected: Bool
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Phone camera").font(.title.bold())
-            Picker("Camera", selection: $mirror.frontCamera) { Text("Back").tag(false); Text("Front").tag(true) }.pickerStyle(.segmented).frame(width: 220)
-                .onChange(of: mirror.frontCamera) { mirror.restartCamera() }
-            Toggle("Send the phone's microphone", isOn: $mirror.microphone).onChange(of: mirror.microphone) { mirror.restartCamera() }
-            Toggle("Play the microphone on this Mac (use headphones)", isOn: $mirror.hearMicrophone).disabled(!mirror.microphone)
-            HStack {
-                if mirror.open.contains(.camera) { Button("Turn camera off") { mirror.close(.camera) } }
-                else { Button("Turn camera on") { mirror.show(.camera, title: "Phone camera") }.disabled(!connected || mirror.busy) }
-            }
-            MirrorStatus(mirror: mirror)
-            Spacer()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                PageHeader(symbol: "camera", title: "Phone camera", subtitle: "Shown in a Wasla window") {
+                    if mirror.open.contains(.camera) { Button("Turn camera off", systemImage: "stop.fill") { mirror.close(.camera) }.buttonStyle(.pill) }
+                    else { Button("Turn camera on", systemImage: "camera.fill") { mirror.show(.camera, title: "Phone camera") }.buttonStyle(.primaryPill).disabled(!connected || mirror.busy) }
+                }
+                VStack(spacing: 10) {
+                    Image(systemName: mirror.open.contains(.camera) ? "video.fill" : "camera.aperture").font(.system(size: 56, weight: .light)).accessibilityHidden(true)
+                    Text(mirror.open.contains(.camera) ? "Camera is on" : "Camera is off").font(.system(size: 15, weight: .semibold))
+                    Text(mirror.open.contains(.camera) ? "The picture is in its own window" : "Turn it on to use your phone as a camera").font(.system(size: 12.5)).foregroundStyle(Theme.hex(0xc7dbe6))
+                }
+                .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 260)
+                .background(Theme.gradient(0x0d2b3a, 0x0b5566), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                MirrorStatus(mirror: mirror)
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        SettingText(title: "Camera", subtitle: "Which side of the phone")
+                        Picker("Camera", selection: $mirror.frontCamera) { Text("Back").tag(false); Text("Front").tag(true) }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
+                            .onChange(of: mirror.frontCamera) { mirror.restartCamera() }
+                    }
+                    SettingToggle(title: "Send the phone's microphone", subtitle: "Sound comes with the picture", isOn: $mirror.microphone)
+                        .onChange(of: mirror.microphone) { mirror.restartCamera() }
+                    SettingToggle(title: "Play the microphone on this Mac", subtitle: "Use headphones", isOn: $mirror.hearMicrophone).disabled(!mirror.microphone)
+                }.card(padding: 18)
+            }.padding(2)
         }
     }
 }

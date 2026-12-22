@@ -52,20 +52,18 @@ import WaslaCore
     }
 }
 
-struct DiskCard: View {
+struct DiskStatus: View {
     let disk: PhoneDisk
-    let connected: Bool
     var body: some View {
-        GroupBox("Phone in Finder") {
-            VStack(alignment: .leading) {
-                Text("Deleted or replaced files move to “Wasla Trash” on the phone.")
+        VStack(alignment: .leading, spacing: 8) {
+            Note(text: "Deleted or replaced files move to “Wasla Trash” on the phone.", symbol: "trash")
+            if disk.mounted != nil || disk.busy {
                 HStack {
-                    Button("Open in Finder") { disk.open() }.disabled(!connected || disk.busy)
-                    if disk.mounted != nil { Button("Eject") { disk.eject() } }
+                    if disk.mounted != nil { Button("Eject", systemImage: "eject.fill") { disk.eject() }.buttonStyle(.pill) }
                     if disk.busy { ProgressView().controlSize(.small) }
                 }
-                if !disk.message.isEmpty { Text(disk.message) }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !disk.message.isEmpty { Note(text: disk.message) }
         }
     }
 }
