@@ -48,6 +48,7 @@
 | الميزة | على الماك | على الموبايل |
 | --- | --- | --- |
 | الملفات | سحب وإفلات، حفظ في Downloads | "مشاركة"، حفظ في Downloads |
+| تصفّح الملفات | شباك رئيسي (SwiftUI) | `MANAGE_EXTERNAL_STORAGE`، ومنطق المسارات في Kotlin (`core`)، وطلبات `fs_*` على اتصال التحكم |
 | الحافظة | يراقب التغيير ويبعت | يكتب تلقائي، ويبعت بزرار في الإعدادات السريعة |
 | الإشعارات | إشعارات macOS الأصلية (UserNotifications) بزرارين: Reply وDismiss | NotificationListenerService وRemoteInput، واختيار التطبيقات من شاشة Flutter |
 | الشاشة | زرار "اعرض الموبايل" يشغّل scrcpy | Developer options ثم Wireless debugging |

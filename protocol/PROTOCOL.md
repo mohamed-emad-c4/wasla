@@ -127,3 +127,47 @@ All messages travel on the control connection, after `welcome`. All types start 
 - Nothing is queued on the phone while disconnected; the replay covers it. A dismiss made on the Mac while
   disconnected is sent after the next `notif_sync` if that key is still listed.
 - Notification content is never written to disk by either side. Unpairing removes it from the Mac.
+
+# Feature F6: browsing the phone's files
+
+The Mac browses the phone's shared internal storage. Requests travel on the control connection, after
+`welcome`, so only the paired Mac (pinned by the phone) and the paired phone (checked by the Mac) take part.
+
+## Paths
+A path is relative to the root of shared internal storage, `/`-separated; `""` is the root. The phone MUST
+reject a path that starts or ends with `/`, has an empty, `.` or `..` component, or contains NUL. It then
+resolves symbolic links and MUST reject a result outside the resolved root. Listings omit symbolic links and
+Wasla's own temporary files (names starting with `.wasla-`). Other hidden files are omitted too.
+At most 4096 UTF-8 bytes per path.
+
+## Gate
+Every request (and every upload into a folder) requires the "File browsing" switch on and Android's
+"All files access". Otherwise the phone answers `disabled` or `not_allowed`. Turning the switch off cancels
+the queued and active transfers that came from browsing.
+
+## Messages
+| type | direction | fields |
+| --- | --- | --- |
+| `fs_list` | Mac → phone | `req` (lowercase UUID), `path` |
+| `fs_entries` | phone → Mac | `req`, `entries`: array of `{name, dir (bool), size, time (ms)}`, `more` (bool), `truncated` (bool) |
+| `fs_get` | Mac → phone | `req`, `paths`: non-empty array of files and folders |
+| `fs_queued` | phone → Mac | `req`, `count` (files that will be offered) |
+| `fs_error` | phone → Mac | `req`, `reason` |
+
+- `reason`: `not_allowed` | `disabled` | `not_found` | `invalid_path` | `too_many` | `io`.
+- A listing is split over several `fs_entries` frames, each within the 64 KiB frame limit; all but the last
+  have `more: true`. At most 5000 entries; beyond that `truncated: true`.
+- An `fs_get` frame also obeys the 64 KiB limit; the Mac splits a large selection into several requests.
+- `fs_get`: the phone expands folders recursively (skipping what listings omit), answers `fs_queued`, then
+  sends each file with the F2 phone-to-Mac transfer. More than 1000 files in one request: `too_many`, nothing
+  is sent. Empty folders are not created. The original files are never modified or deleted.
+
+## Folders in `file_offer`
+`file_offer` has an optional `dir` string.
+- Phone to Mac: the folder of the file relative to the parent of the selected folder (`""` for a selected
+  file). The Mac sanitizes every component with the file name rules, rejects `.` and `..`, creates the
+  folders under Downloads and never leaves Downloads.
+- Mac to phone: the target folder, a path as above. The file is saved there (never overwriting) instead of
+  Downloads. If the phone cannot use `dir` (gate closed, bad path, folder gone), it opens a data
+  connection and sends `file_error {id, reason}` as the first message instead of `file_get`; `reason` is
+  `not_found` or `io`. The Mac marks that transfer failed.
