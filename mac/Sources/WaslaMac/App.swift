@@ -18,6 +18,7 @@ import WaslaCore
     var notificationsBlocked = false
     var notifications: MacNotifications?
     var clipboard: ClipboardSync?
+    var screen: ScreenMirror?
     init() {
         do {
             server = try Server(transferUpdate: { [weak self] transfers in
@@ -27,6 +28,7 @@ import WaslaCore
             }
             if let server {
                 clipboard = ClipboardSync(server: server)
+                screen = ScreenMirror(server: server)
                 notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
             }
             server?.onNotificationList { [weak self] list in Task { @MainActor in self?.phoneNotifications = list } }
@@ -143,6 +145,7 @@ struct ContentView: View {
             let running = model.transfers.filter { $0.state == .active || $0.state == .queued }
             ForEach(Array(running.prefix(3))) { transfer in TransferRow(transfer: transfer, model: model) }
             if running.count > 3 { Text("\(running.count - 3) more waiting").font(.caption) }
+            if let screen = model.screen { Button("Show phone screen") { screen.show(); model.openWindow?(.home) }.disabled(model.status?.connected != true) }
             Button("Browse phone files") { model.openWindow?(.files) }
             Button("Open Wasla") { model.openWindow?(.home) }
             Button("Settings…") { model.openWindow?(.settings) }

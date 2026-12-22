@@ -54,6 +54,7 @@ struct MainWindow: View {
             ScrollView { VStack(alignment: .leading, spacing: 20) {
                 Text("Home").font(.title.bold())
                 GroupBox("Connection") { Text(model.status?.connected == true ? "Connected to \(model.status?.peer ?? "phone")" : "Waiting for phone").frame(maxWidth: .infinity, alignment: .leading) }
+                if let screen = model.screen { ScreenCard(mirror: screen, connected: model.status?.connected == true) }
                 GroupBox("Send to phone") { VStack(alignment: .leading) { Text("Drop files here to send to Downloads on your phone."); Button("Choose files…") { model.chooseFiles() } }.frame(maxWidth: .infinity, alignment: .leading) }
                 Text("Recent transfers").font(.headline)
                 ForEach(Array(model.transfers.suffix(5))) { TransferRow(transfer: $0, model: model) }
