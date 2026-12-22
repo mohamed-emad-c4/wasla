@@ -56,6 +56,7 @@ struct MainWindow: View {
                 GroupBox("Connection") { Text(model.status?.connected == true ? "Connected to \(model.status?.peer ?? "phone")" : "Waiting for phone").frame(maxWidth: .infinity, alignment: .leading) }
                 if let screen = model.screen { ScreenCard(mirror: screen, connected: model.status?.connected == true) }
                 PhoneFeaturesView(model: model)
+                if let links = model.links { GroupBox("Send a link") { VStack(alignment: .leading) { Text("Sends the page open in your browser, or a copied link."); Button("Send to phone") { links.send() }.disabled(model.status?.connected != true); if !links.message.isEmpty { Text(links.message) } }.frame(maxWidth: .infinity, alignment: .leading) } }
                 GroupBox("Send to phone") { VStack(alignment: .leading) { Text("Drop files here to send to Downloads on your phone."); Button("Choose files…") { model.chooseFiles() } }.frame(maxWidth: .infinity, alignment: .leading) }
                 Text("Recent transfers").font(.headline)
                 ForEach(Array(model.transfers.suffix(5))) { TransferRow(transfer: $0, model: model) }

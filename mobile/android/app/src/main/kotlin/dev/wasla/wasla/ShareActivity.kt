@@ -22,7 +22,13 @@ class ShareActivity : Activity() {
             Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<android.os.Parcelable>(Intent.EXTRA_STREAM)?.map { it as? Uri ?: error("Invalid stream") } ?: emptyList()
             else -> emptyList()
         } } catch (_: Exception) { message("This share does not contain valid files."); finish(); return }
-        if (uris.isEmpty()) { message("Wasla shares files. Shared text was ignored."); finish(); return }
+        if (uris.isEmpty()) {
+            val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+            if (text.isBlank()) { message("There is nothing to send."); finish(); return }
+            setContentView(android.widget.TextView(this).apply { this.text = "Sending to your Mac…"; setPadding(32, 32, 32, 32) })
+            sharedText = text
+            return
+        }
         val own = packageManager.getPackageInfo(packageName, PackageManager.GET_PROVIDERS).providers
             ?.flatMap { it.authority.orEmpty().split(';') }?.toSet().orEmpty()
         if (uris.any { uri ->
@@ -39,8 +45,15 @@ class ShareActivity : Activity() {
     }
     private var pendingUris: List<Uri>? = null
     private var peerId: String? = null
+    private var sharedText: String? = null
     override fun onPostResume() {
         super.onPostResume()
+        sharedText?.let { text ->
+            sharedText = null
+            try { ConnectionService.start(this) } catch (_: Exception) { message("Could not start Wasla. Open Wasla and try again."); finish(); return }
+            dev.wasla.wasla.features.sendSharedText(text) { result -> message(result); finish() }
+            return
+        }
         val uris = pendingUris ?: return
         pendingUris = null
         try { ConnectionService.start(this) } catch (_: Exception) { message("Could not start Wasla. Open Wasla and try again."); finish(); return }

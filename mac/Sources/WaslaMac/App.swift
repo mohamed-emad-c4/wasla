@@ -20,6 +20,7 @@ import WaslaCore
     var notifications: MacNotifications?
     var clipboard: ClipboardSync?
     var screen: ScreenMirror?
+    var links: LinkSharing?
     init() {
         do {
             server = try Server(transferUpdate: { [weak self] transfers in
@@ -30,6 +31,7 @@ import WaslaCore
             if let server {
                 clipboard = ClipboardSync(server: server)
                 screen = ScreenMirror(server: server)
+                links = LinkSharing(server: server)
                 phoneFeatures = PhoneFeatures(server: server)
                 notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
             }
@@ -149,6 +151,7 @@ struct ContentView: View {
             ForEach(Array(running.prefix(3))) { transfer in TransferRow(transfer: transfer, model: model) }
             if running.count > 3 { Text("\(running.count - 3) more waiting").font(.caption) }
             if let screen = model.screen { Button("Show phone screen") { screen.show(); model.openWindow?(.home) }.disabled(model.status?.connected != true) }
+            if let links = model.links { Button("Send browser page to phone") { links.send() }.disabled(model.status?.connected != true); if !links.message.isEmpty { Text(links.message).font(.caption).fixedSize(horizontal: false, vertical: true) } }
             Button("Browse phone files") { model.openWindow?(.files) }
             Button("Open Wasla") { model.openWindow?(.home) }
             Button("Settings…") { model.openWindow?(.settings) }
