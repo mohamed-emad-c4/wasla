@@ -80,7 +80,7 @@ private final class Client: @unchecked Sendable {
             connection.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready: self?.connection.stateUpdateHandler = nil; c.resume()
-                case .failed(let error): self?.connection.stateUpdateHandler = nil; c.resume(throwing: error)
+                case .failed(let error), .waiting(let error): self?.connection.stateUpdateHandler = nil; print("TLS client state error: \(error)"); c.resume(throwing: error)
                 default: break
                 }
             }; connection.start(queue: queue)

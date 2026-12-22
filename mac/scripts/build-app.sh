@@ -6,7 +6,12 @@ BIN=$(swift build -c release --disable-sandbox --show-bin-path)
 APP="$PWD/build/Wasla.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/WaslaMac" "$APP/Contents/MacOS/WaslaMac"
-iconutil -c icns ../design/logo/export/macos/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+# iconutil rejects iconsets whose files carry extended attributes or AppleDouble companions.
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+mkdir "$TMP/AppIcon.iconset"
+cp -X ../design/logo/export/macos/AppIcon.iconset/*.png "$TMP/AppIcon.iconset/"
+iconutil -c icns "$TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 cp ../design/logo/export/macos/MenuBarIcon*.png "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

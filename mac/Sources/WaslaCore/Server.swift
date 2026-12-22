@@ -25,6 +25,7 @@ public final class Server: @unchecked Sendable {
     private var generation = 0
     private var running = false
     private var lastError: String?
+    private var knownHosts: [String] = []
     private let update: @Sendable (ServerStatus) -> Void
     private struct Link {
         let connection: NWConnection
@@ -41,7 +42,13 @@ public final class Server: @unchecked Sendable {
         else { pairing = PairingState() }
         try pairing.refresh()
     }
-    public func start() { queue.async { guard !self.running else { return }; self.running = true; self.startLocked(); let m = NWPathMonitor(); self.monitor = m; m.pathUpdateHandler = { [weak self] _ in self?.recover() }; m.start(queue: self.queue)
+    public func start() { queue.async { guard !self.running else { return }; self.running = true; self.startLocked(); let m = NWPathMonitor(); self.monitor = m; // Restart only when the addresses really change: the monitor also fires once at start.
+        self.knownHosts = Self.hosts()
+        m.pathUpdateHandler = { [weak self] _ in
+            guard let self else { return }
+            let hosts = Self.hosts()
+            if hosts != self.knownHosts { self.knownHosts = hosts; self.restart() }
+        }; m.start(queue: self.queue)
         let t = DispatchSource.makeTimerSource(queue: self.queue); self.timer = t; t.schedule(deadline: .now() + 1, repeating: 1); t.setEventHandler { [weak self] in self?.tick() }; t.resume()
     } }
     public func stop() { queue.async {
@@ -79,6 +86,7 @@ public final class Server: @unchecked Sendable {
             complete((SecTrustCopyCertificateChain(t) as? [SecCertificate])?.isEmpty == false)
         }, queue)
         let parameters = NWParameters(tls: tls)
+        parameters.allowLocalEndpointReuse = true
         do {
             let l = try NWListener(using: parameters, on: fallback ? .any : NWEndpoint.Port(rawValue: 47821)!)
             listener = l; let token = generation
