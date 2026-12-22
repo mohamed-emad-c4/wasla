@@ -15,7 +15,10 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, Sendab
         center.delegate = self
         let dismiss = UNNotificationAction(identifier: "dismiss", title: "Dismiss", options: [])
         let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [], textInputButtonTitle: "Send", textInputPlaceholder: "Message")
+        let reject = UNNotificationAction(identifier: "reject", title: "Reject", options: [.destructive])
+        let silence = UNNotificationAction(identifier: "silence", title: "Silence", options: [])
         center.setNotificationCategories([
+            UNNotificationCategory(identifier: "call", actions: [reject, silence], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "phone", actions: [dismiss], intentIdentifiers: [], options: [.customDismissAction]),
             UNNotificationCategory(identifier: "phone.reply", actions: [reply, dismiss], intentIdentifiers: [], options: [.customDismissAction]),
         ])
@@ -78,6 +81,9 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, Sendab
             case "dismiss", UNNotificationDismissActionIdentifier: server.dismissNotification(request.identifier)
             default: break
             }
+        }
+        if request.content.userInfo["call"] != nil && ["reject", "silence"].contains(response.actionIdentifier) {
+            server.sendFeature(ActionWire(type: "call_cmd", action: response.actionIdentifier))
         }
         completionHandler()
     }

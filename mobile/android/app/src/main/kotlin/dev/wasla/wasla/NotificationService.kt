@@ -52,6 +52,7 @@ class NotificationService : NotificationListenerService() {
     override fun onDestroy() { instance = null; main.removeCallbacksAndMessages(null); super.onDestroy() }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        dev.wasla.wasla.features.CallsFeature.notification(sbn)
         val item = item(sbn)
         // A notification that stops qualifying (for example it became ongoing) leaves the Mac.
         if (item == null) send(mirror.removed(sbn.key)) else mirror.post(item)?.let(::sendPost)

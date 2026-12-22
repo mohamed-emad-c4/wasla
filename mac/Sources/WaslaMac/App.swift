@@ -23,12 +23,14 @@ import WaslaCore
     var links: LinkSharing?
     var media: MediaControl?
     var gallery: Gallery?
+    var remote: PhoneRemote?
+    var calls: Calls?
     init() {
         do {
             server = try Server(transferUpdate: { [weak self] transfers in
                 Task { @MainActor in self?.transfers = transfers }
             }) { [weak self] status in
-                Task { @MainActor in self?.status = status; self?.statusChanged?() }
+                Task { @MainActor in self?.status = status; if !status.connected { self?.calls?.disconnected() }; self?.statusChanged?() }
             }
             if let server {
                 clipboard = ClipboardSync(server: server)
@@ -36,6 +38,8 @@ import WaslaCore
                 links = LinkSharing(server: server)
                 media = MediaControl(server: server)
                 gallery = Gallery(server: server)
+                remote = PhoneRemote(server: server)
+                calls = Calls(server: server)
                 phoneFeatures = PhoneFeatures(server: server)
                 notifications = MacNotifications(server: server) { [weak self] blocked in Task { @MainActor in self?.notificationsBlocked = blocked } }
             }
@@ -149,6 +153,7 @@ struct ContentView: View {
             Text(model.status?.peer ?? "No phone paired").font(.headline)
             Text(model.status?.connected == true ? "Connected" : "Waiting for phone")
             if model.status?.peer == nil { PairingView(model: model) }
+            if let calls = model.calls { CallCard(calls: calls) }
             PhoneFeaturesView(model: model)
             Text("Drop files to send to phone").frame(maxWidth: .infinity, minHeight: 65).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             let running = model.transfers.filter { $0.state == .active || $0.state == .queued }

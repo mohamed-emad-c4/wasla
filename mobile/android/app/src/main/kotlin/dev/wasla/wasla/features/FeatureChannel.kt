@@ -1,16 +1,21 @@
 package dev.wasla.wasla.features
 
+import android.Manifest
 import android.app.Activity
 import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
 import dev.wasla.wasla.ConnectionService
 import dev.wasla.wasla.FileAccess
 import dev.wasla.wasla.R
+import dev.wasla.wasla.core.Messages
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+
+private val callPermissions = arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS)
 
 /** The buttons and switches Flutter shows for the features. */
 fun registerFeatureChannel(activity: Activity, messenger: BinaryMessenger) {
@@ -18,13 +23,20 @@ fun registerFeatureChannel(activity: Activity, messenger: BinaryMessenger) {
         try {
             when (call.method) {
                 "status" -> result.success(mapOf("tileRequest" to (Build.VERSION.SDK_INT >= 33),
-                    "autoPhotos" to AutoPhotosSettings(activity).enabled, "filesAllowed" to FileAccess(activity).allowed))
+                    "autoPhotos" to AutoPhotosSettings(activity).enabled, "filesAllowed" to FileAccess(activity).allowed,
+                    "callsAllowed" to callPermissions.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }))
                 "setAutoPhotos" -> {
                     AutoPhotosSettings(activity).enabled = call.arguments as Boolean
                     ConnectionService.instance?.autoPhotosChanged()
                     result.success(null)
                 }
                 "scan" -> { activity.startActivity(Intent(activity, ScanActivity::class.java)); result.success(null) }
+                "allowCalls" -> { activity.requestPermissions(callPermissions, 43); result.success(null) }
+                "remote" -> {
+                    val service = ConnectionService.instance
+                    if (service == null || !service.connected) result.error("wasla", "Not connected to your Mac.", null)
+                    else { service.send(Messages.message("remote").put("action", call.arguments as String)); result.success(null) }
+                }
                 "sendClipboard" -> { activity.startActivity(Intent(activity, ClipboardActivity::class.java)); result.success(null) }
                 "addClipboardTile" -> {
                     if (Build.VERSION.SDK_INT >= 33) activity.getSystemService(StatusBarManager::class.java).requestAddTileService(

@@ -68,6 +68,8 @@ class _FeatureCardsState extends State<FeatureCards> with WidgetsBindingObserver
       ),
     ),
   );
+  Widget _remoteButton(IconData icon, String action, String label) =>
+      IconButton.filledTonal(onPressed: () => _run('remote', action), icon: Icon(icon), tooltip: label);
   List<Widget> _home() => [
     _card('Scan to Mac', [
       const Text('Photograph a paper and it arrives in Downloads on your Mac as a PDF.'),
@@ -80,6 +82,22 @@ class _FeatureCardsState extends State<FeatureCards> with WidgetsBindingObserver
         if (_status['tileRequest'] == true) TextButton(onPressed: () => _run('addClipboardTile'), child: const Text('Add tile')),
       ]),
     ]),
+    _card('Mac remote', [
+      const Text('Volume and presentation slides on your Mac.'),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        _remoteButton(Icons.volume_down, 'volume_down', 'Mac volume down'),
+        _remoteButton(Icons.volume_off, 'mute', 'Mute Mac'),
+        _remoteButton(Icons.volume_up, 'volume_up', 'Mac volume up'),
+        _remoteButton(Icons.chevron_left, 'previous', 'Previous slide'),
+        _remoteButton(Icons.play_arrow, 'play_pause', 'Space bar'),
+        _remoteButton(Icons.chevron_right, 'next', 'Next slide'),
+      ]),
+    ]),
+    if (_status['callsAllowed'] == false)
+      _card('Calls on your Mac', [
+        const Text('See who is calling, and reject or silence the call from the Mac.'),
+        TextButton(onPressed: () => _run('allowCalls'), child: const Text('Allow')),
+      ]),
   ];
   List<Widget> _settings() => [
     Card(

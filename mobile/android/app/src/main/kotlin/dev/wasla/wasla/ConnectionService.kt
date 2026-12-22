@@ -76,6 +76,7 @@ class ConnectionService : Service(), SessionHost {
         features.add(MediaFeature(this))
         features.add(PhotosFeature(this))
         features.add(AutoPhotosFeature(this))
+        features.add(CallsFeature(this))
         features.add(PhoneStatus(this))
         features.add(FindPhone(this))
     }

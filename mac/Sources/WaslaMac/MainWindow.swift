@@ -55,6 +55,7 @@ struct MainWindow: View {
                 Text("Home").font(.title.bold())
                 GroupBox("Connection") { Text(model.status?.connected == true ? "Connected to \(model.status?.peer ?? "phone")" : "Waiting for phone").frame(maxWidth: .infinity, alignment: .leading) }
                 if let screen = model.screen { ScreenCard(mirror: screen, connected: model.status?.connected == true) }
+                if let calls = model.calls { CallCard(calls: calls) }
                 PhoneFeaturesView(model: model)
                 if let links = model.links { GroupBox("Send a link") { VStack(alignment: .leading) { Text("Sends the page open in your browser, or a copied link."); Button("Send to phone") { links.send() }.disabled(model.status?.connected != true); if !links.message.isEmpty { Text(links.message) } }.frame(maxWidth: .infinity, alignment: .leading) } }
                 if let media = model.media { MediaCard(media: media, connected: model.status?.connected == true) }
@@ -72,7 +73,7 @@ struct MainWindow: View {
         case .notifications:
             VStack(alignment: .leading) { Text("Notifications").font(.title.bold()); ScrollView { LazyVStack(alignment: .leading) { ForEach(model.phoneNotifications) { NotificationRow(notification: $0, model: model); Divider() } } } }
         case .settings:
-            VStack(alignment: .leading, spacing: 20) { Text("Settings").font(.title.bold()); Toggle("Launch at login", isOn: Binding(get: { model.login }, set: { model.setLogin($0) })); Text("Save received files to: Downloads"); if let clipboard = model.clipboard { Toggle("Share clipboard with phone", isOn: Binding(get: { clipboard.enabled }, set: { clipboard.setEnabled($0) })); if !clipboard.note.isEmpty { Text(clipboard.note).font(.caption) } }; Button("Forget this phone") { confirmForget = true }.confirmationDialog("Forget this phone?", isPresented: $confirmForget) { Button("Forget phone", role: .destructive) { model.server?.forget() } } }
+            VStack(alignment: .leading, spacing: 20) { Text("Settings").font(.title.bold()); Toggle("Launch at login", isOn: Binding(get: { model.login }, set: { model.setLogin($0) })); Text("Save received files to: Downloads"); if let remote = model.remote { Toggle("Let the phone control volume and slides", isOn: Binding(get: { remote.enabled }, set: { remote.setEnabled($0) })); if remote.needsAccessibility { Text("To change slides, allow Wasla in System Settings, Privacy & Security, Accessibility.").font(.caption) } }; if let clipboard = model.clipboard { Toggle("Share clipboard with phone", isOn: Binding(get: { clipboard.enabled }, set: { clipboard.setEnabled($0) })); if !clipboard.note.isEmpty { Text(clipboard.note).font(.caption) } }; Button("Forget this phone") { confirmForget = true }.confirmationDialog("Forget this phone?", isPresented: $confirmForget) { Button("Forget phone", role: .destructive) { model.server?.forget() } } }
         }
     }
     var files: some View {
