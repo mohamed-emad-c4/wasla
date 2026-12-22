@@ -38,6 +38,14 @@ cd mac && bash scripts/build-app.sh && open build/Wasla.app
 3. افتح فولدر، نزّل ملف أو فولدر (بيروح Downloads)، وارفع ملف أو اسحبه جوه الفولدر المفتوح.
 4. من Settings على الموبايل تقدر تقفل "File browsing".
 
+### المميزات الجديدة
+- **الحافظة:** من الماك تلقائي. من الموبايل: "Send clipboard to Mac"، أو زرار Quick Settings.
+- **شاشة الموبايل:** محتاجة scrcpy وWireless debugging، وزرارها "Show phone screen" على الماك.
+- **اللينكات:** "Send browser page to phone" على الماك (وافق على التحكم في المتصفح أول مرة). ومن الموبايل: Share ثم Wasla.
+- **الصور:** قسم Photos على الماك. النقل التلقائي من Settings على الموبايل.
+- **سكانر وريموت:** من Home على الموبايل. تقليب السلايدات محتاج إذن Accessibility للماك.
+- **المكالمات:** اضغط "Allow" في كارت "Calls on your Mac" على الموبايل.
+
 ### اختبارات الكود
 ```bash
 cd mac && swift test

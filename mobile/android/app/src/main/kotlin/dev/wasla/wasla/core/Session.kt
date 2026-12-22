@@ -33,9 +33,22 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
     private var unpairRequested = false
     private val backoff = Backoff()
     private val commands = java.util.concurrent.ConcurrentLinkedQueue<org.json.JSONObject>()
-    fun sendControl(message: org.json.JSONObject) { commands.add(message) }
+    fun sendControl(message: org.json.JSONObject) { commands.add(message); flushSoon() }
     /** For notifications: nothing is kept while the connection is down. */
-    fun sendIfConnected(message: org.json.JSONObject) { if (connected) commands.add(message) }
+    fun sendIfConnected(message: org.json.JSONObject) { if (connected) { commands.add(message); flushSoon() } }
+    // The connection thread waits up to a second in its read, so queued messages get their own writer.
+    private val writeLock = Any()
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private fun flushSoon() {
+        try {
+            writer.execute {
+                val s = synchronized(lock) { socket.takeIf { connected } } ?: return@execute
+                try { flush(s) } catch (_: Exception) { s.close() }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) { /* closing */ }
+    }
+    private fun write(s: Socket, message: org.json.JSONObject) = synchronized(writeLock) { Frames.write(s.getOutputStream(), message) }
+    private fun flush(s: Socket) = synchronized(writeLock) { while (true) { val command = commands.poll() ?: break; Frames.write(s.getOutputStream(), command) } }
     private val worker = Thread({ try { loop() } catch (_: InterruptedException) { } }, "Wasla connection").apply { start() }
 
     fun pair(pairing: Pairing) = synchronized(lock) { pending = pairing; stoppedForRePair = false; change() }
@@ -52,7 +65,7 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
     }
     private fun finishUnpair() = synchronized(lock) {
         if (!unpairRequested) return@synchronized
-        if (connected) try { socket?.let { Frames.write(it.getOutputStream(), Messages.message("unpair")) } } catch (_: Exception) { }
+        if (connected) try { socket?.let { write(it, Messages.message("unpair")) } } catch (_: Exception) { }
         unpairRequested = false; pending = null; host.forget(); stoppedForRePair = false; change()
         host.status("Connecting")
     }
@@ -116,15 +129,15 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
         var received = System.nanoTime(); var ping = received
         while (current(g)) {
             if (synchronized(lock) { unpairRequested }) return
-            while (true) { val command = commands.poll() ?: break; Frames.write(s.getOutputStream(), command) }
+            flush(s)
             val now = System.nanoTime()
             if ((now - received) / 1_000_000 >= 25000) throw SocketTimeoutException("Peer silent")
-            if ((now - ping) / 1_000_000 >= 10000) { Frames.write(s.getOutputStream(), Messages.message("ping")); ping = now }
+            if ((now - ping) / 1_000_000 >= 10000) { write(s, Messages.message("ping")); ping = now }
             s.soTimeout = (25000 - (now - received) / 1_000_000).toInt().coerceIn(1, 1000)
             val message = try { reader.poll(s.getInputStream()) } catch (_: SocketTimeoutException) { null }
             if (message != null) {
                 when (message.getString("type")) {
-                    "ping" -> Frames.write(s.getOutputStream(), Messages.message("pong"))
+                    "ping" -> write(s, Messages.message("pong"))
                     "fs_list", "fs_get" -> host.browseMessage(message)
                     "file_offer", "file_cancel" -> host.fileMessage(message)
                     "notif_dismiss", "notif_reply" -> host.notificationMessage(message)
@@ -136,6 +149,6 @@ class Session(private val host: SessionHost, private val tls: ConnectionClient, 
             }
         }
     }
-    override fun close() { synchronized(lock) { running = false; change() }; worker.interrupt(); worker.join() }
+    override fun close() { synchronized(lock) { running = false; change() }; worker.interrupt(); worker.join(); writer.shutdownNow() }
     private class Rejected(reason: String) : Exception(reason)
 }
