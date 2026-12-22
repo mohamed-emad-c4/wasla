@@ -43,6 +43,8 @@ class InteropTest {
                 throw failure ?: IllegalStateException("No addresses")
             }
             connect(peer.code).use { socket ->
+                // A feature message with a numeric id once made the Mac drop the connection.
+                Frames.write(socket.outputStream, Messages.message("photo_thumbnail").put("req", "r").put("id", 1000000123L).put("data", ""))
                 Frames.write(socket.outputStream, Messages.message("ping"))
                 while (Frames.read(socket.inputStream).getString("type") != "pong") { /* Offers are replayed after welcome. */ }
             }

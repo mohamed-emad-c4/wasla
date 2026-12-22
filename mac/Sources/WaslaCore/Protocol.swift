@@ -29,7 +29,14 @@ public enum Framing {
         let n = UInt32(data.count)
         return Data([UInt8(n >> 24), UInt8((n >> 16) & 255), UInt8((n >> 8) & 255), UInt8(n & 255)]) + data
     }
-    public static func decode(_ data: Data) throws -> Message { try JSONDecoder().decode(Message.self, from: data) }
+    private struct Head: Decodable { let type: String }
+    /// Only connection and file messages have these typed fields. Every other message is decoded by the
+    /// code that owns it, and may use a name like `id` for something else.
+    public static func decode(_ data: Data) throws -> Message {
+        let type = try JSONDecoder().decode(Head.self, from: data).type
+        guard ["hello", "welcome", "reject", "ping", "pong", "unpair"].contains(type) || type.hasPrefix("file_") else { return Message(type) }
+        return try JSONDecoder().decode(Message.self, from: data)
+    }
 }
 public struct PairingURI: Sendable, Equatable {
     public var fingerprint: String, hosts: [String], port: UInt16, code: String, id: String, name: String
