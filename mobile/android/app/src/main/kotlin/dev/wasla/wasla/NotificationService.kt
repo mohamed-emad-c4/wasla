@@ -9,11 +9,13 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import dev.wasla.wasla.core.Messages
 import dev.wasla.wasla.core.NotificationItem
 import dev.wasla.wasla.core.NotificationMirror
+import dev.wasla.wasla.core.Otp
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,9 +53,16 @@ class NotificationService : NotificationListenerService() {
         dev.wasla.wasla.features.CallsFeature.notification(sbn)
         val item = item(sbn)
         // A notification that stops qualifying (for example it became ongoing) leaves the Mac.
-        if (item == null) send(mirror.removed(sbn.key)) else mirror.post(item)?.let(::sendPost)
+        if (item == null) send(mirror.removed(sbn.key)) else mirror.post(item)?.let { sendPost(it); code(item) }
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification) = send(mirror.removed(sbn.key))
+
+    /** For codes that come by an app. Android usually hides their text from a listener; SMS is read at its source. */
+    private fun code(item: NotificationItem) {
+        if (item.fromSelf || item.pkg == Telephony.Sms.getDefaultSmsPackage(this)) return
+        val code = Otp.find(item.title + "\n" + item.text) ?: return
+        send(Messages.message("otp").put("code", code).put("from", item.app.take(100)))
+    }
 
     private fun send(message: JSONObject?) { if (message != null) ConnectionService.instance?.send(message) }
 

@@ -17,6 +17,7 @@ import android.provider.Telephony
 import android.telephony.SmsManager
 import dev.wasla.wasla.ConnectionService
 import dev.wasla.wasla.core.Messages
+import dev.wasla.wasla.core.Otp
 import dev.wasla.wasla.core.Sms
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -25,6 +26,8 @@ val smsPermissions = arrayOf(Manifest.permission.READ_SMS, Manifest.permission.S
 
 private const val SENT = "dev.wasla.wasla.SMS_SENT"
 private const val PAGE = 40
+/** An older code has usually expired, and must not replace what is on the Mac's clipboard. */
+private const val CODE_AGE = 5 * 60_000L
 
 /** SMS conversations for the Mac. A message is only ever sent because the Mac asked with `sms_send`. */
 class SmsFeature(private val service: ConnectionService) : Feature {
@@ -34,7 +37,12 @@ class SmsFeature(private val service: ConnectionService) : Feature {
     /** Parts still to be confirmed for each request. */
     private val sending = HashMap<String, Int>()
     private var observing = false
-    private val changed = Runnable { service.send(Messages.message("sms_changed")) }
+    /** The newest received message already looked at for a code. Used on the worker only. */
+    private var seen = -1L
+    private val changed = Runnable {
+        service.send(Messages.message("sms_changed"))
+        worker.execute(::codes)
+    }
     // One message touches the provider several times; report it once.
     private val observer = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
@@ -70,6 +78,35 @@ class SmsFeature(private val service: ConnectionService) : Feature {
         if (observing || !allowed(Manifest.permission.READ_SMS)) return
         service.contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, observer)
         observing = true
+        worker.execute(::codes)
+    }
+
+    override fun ready() {
+        observe()
+        if (observing) worker.execute(::codes)
+    }
+
+    /** Sends the code of each new message. Waits, without moving on, while the Mac is away. */
+    private fun codes() {
+        try {
+            val inbox = Telephony.Sms.Inbox.CONTENT_URI
+            if (seen < 0) {
+                seen = service.contentResolver.query(inbox, arrayOf(Telephony.Sms._ID), null, null, "${Telephony.Sms._ID} DESC")
+                    ?.use { if (it.moveToFirst()) it.getLong(0) else 0L } ?: return
+                return
+            }
+            if (!service.connected) return
+            val columns = arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
+            service.contentResolver.query(inbox, columns, "${Telephony.Sms._ID} > ?", arrayOf(seen.toString()), "${Telephony.Sms._ID} ASC")?.use { c ->
+                while (c.moveToNext()) {
+                    seen = c.getLong(0)
+                    if (System.currentTimeMillis() - c.getLong(3) > CODE_AGE) continue
+                    val code = Otp.find(c.getString(2).orEmpty()) ?: continue
+                    val address = c.getString(1).orEmpty()
+                    service.send(Messages.message("otp").put("code", code).put("from", name(address).ifEmpty { address }.take(100)))
+                }
+            }
+        } catch (_: Exception) { }
     }
 
     override fun message(message: JSONObject) {

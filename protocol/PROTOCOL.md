@@ -223,6 +223,10 @@ All on the control connection, after `welcome`. A receiver ignores a type it doe
 | `sms_send` | Mac → phone | `req`, `to` (phone number), `text` (1..1600) |
 | `sms_result` | phone → Mac | `req`, `ok`; when not ok, `reason`: `not_allowed` \| `no_service` \| `invalid` \| `failed` |
 | `sms_changed` | phone → Mac | none: a message arrived or was sent |
+| `otp` | phone → Mac | `code` (4..8 ASCII digits), `from` (contact, sender or app name, at most 100) |
+
+`otp` is sent for a verification code found in a new SMS (at most 5 minutes old) or in a notification whose
+text Android did not hide. Neither side logs it. The Mac may receive the same code from both sources.
 
 A gallery download is a normal `fs_get` with the item's `path`, under the same "File browsing" gate. Automatic
 photo transfer and scans are normal F2 phone-to-Mac transfers (`dir` = `Wasla Photos` for automatic photos).
