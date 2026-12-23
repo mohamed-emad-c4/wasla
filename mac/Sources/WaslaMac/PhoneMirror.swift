@@ -9,7 +9,17 @@ import WaslaCore
     private(set) var busy = false
     private(set) var message = ""
     private(set) var needsPairing = false
-    private(set) var open: Set<Kind> = []
+    private(set) var open: Set<Kind> = [] { didSet { cameraStateChanged() } }
+    /// The menu bar marks the camera as running, since its window may be hidden.
+    @ObservationIgnored var cameraChanged: ((Bool) -> Void)?
+    @ObservationIgnored private var awake: NSObjectProtocol?
+    private func cameraStateChanged() {
+        let on = open.contains(.camera)
+        cameraChanged?(on)
+        // With no window to see, App Nap would slow the stream the other app is using.
+        if on, awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Phone camera in use") }
+        if !on, let token = awake { ProcessInfo.processInfo.endActivity(token); awake = nil }
+    }
     private(set) var apps: [Scrcpy.App] = []
     private(set) var icons: [String: NSImage] = [:]
     @ObservationIgnored private var iconStore = AppIcons(folder: URL.applicationSupportDirectory.appendingPathComponent("Wasla/app-icons"))
@@ -71,6 +81,8 @@ import WaslaCore
             let session = ScrcpySession(adb: adb, serial: serial, server: file, source: source)
             let window = PhoneWindow(session: session, title: title, portrait: kind != .camera)
             if kind == .camera {
+                // Other apps keep using the camera after the window is closed.
+                window.hidesOnClose = true
                 let audio = self.audio
                 let feedMicrophone = self.microphoneFeed
                 session.onAudio = { audio.play($0); feedMicrophone.play($0) }
@@ -210,6 +222,7 @@ final class PhonePlayer: @unchecked Sendable {
     private let window: NSWindow
     private let view: PhoneVideoView
     var closed: (() -> Void)?
+    var hidesOnClose = false
     private var sized = false
     init(session: ScrcpySession, title: String, portrait: Bool) {
         let size = portrait ? NSSize(width: 360, height: 760) : NSSize(width: 800, height: 450)
@@ -236,6 +249,11 @@ final class PhonePlayer: @unchecked Sendable {
     }
     func bringForward() { NSApp.setActivationPolicy(.regular); window.makeKeyAndOrderFront(nil); window.makeFirstResponder(view); NSApp.activate(ignoringOtherApps: true) }
     func close() { window.close() }
+    /// The close button and ⌘W. `close()` above does not ask here.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if hidesOnClose { window.orderOut(nil) }
+        return !hidesOnClose
+    }
     func windowWillClose(_ notification: Notification) { closed?(); closed = nil }
 }
 
@@ -389,13 +407,14 @@ struct CameraView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 PageHeader(symbol: "camera", title: "Phone camera", subtitle: "Shown in a Wasla window") {
+                    if mirror.open.contains(.camera) { Button("Show window", systemImage: "macwindow") { mirror.show(.camera, title: "Phone camera") }.buttonStyle(.pill) }
                     if mirror.open.contains(.camera) { Button("Turn camera off", systemImage: "stop.fill") { mirror.close(.camera) }.buttonStyle(.pill) }
                     else { Button("Turn camera on", systemImage: "camera.fill") { mirror.show(.camera, title: "Phone camera") }.buttonStyle(.primaryPill).disabled(!connected || mirror.busy) }
                 }
                 VStack(spacing: 10) {
                     Image(systemName: mirror.open.contains(.camera) ? "video.fill" : "camera.aperture").font(.system(size: 56, weight: .light)).accessibilityHidden(true)
                     Text(mirror.open.contains(.camera) ? "Camera is on" : "Camera is off").font(.system(size: 15, weight: .semibold))
-                    Text(mirror.open.contains(.camera) ? "The picture is in its own window" : "Turn it on to use your phone as a camera").font(.system(size: 12.5)).foregroundStyle(Theme.hex(0xc7dbe6))
+                    Text(mirror.open.contains(.camera) ? "It stays on when its window is closed" : "Turn it on to use your phone as a camera").font(.system(size: 12.5)).foregroundStyle(Theme.hex(0xc7dbe6))
                 }
                 .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 260)
                 .background(Theme.gradient(0x0d2b3a, 0x0b5566), in: RoundedRectangle(cornerRadius: 18, style: .continuous))

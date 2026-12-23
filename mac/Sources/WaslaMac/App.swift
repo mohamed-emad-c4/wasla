@@ -187,6 +187,11 @@ import WaslaCore
             if self.initialStatus, self.model.status != nil { self.initialStatus = false; if self.model.status?.peer != nil { self.showWindow(.home) } }
         }
         model.statusChanged?()
+        model.screen?.cameraChanged = { [weak button] on in
+            button?.imagePosition = .imageLeading
+            button?.title = on ? " ●" : ""
+            button?.toolTip = on ? "The phone camera is on" : nil
+        }
     }
     func applicationWillTerminate(_ notification: Notification) { model.disk?.eject(); model.screen?.closeAll() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { showWindow(model.section); return false }
@@ -239,6 +244,7 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 if let screen = model.screen { MenuRow(title: "Show phone screen", symbol: "rectangle.on.rectangle") { screen.show(.screen, title: "Phone screen"); model.openWindow?(.home) }.disabled(!connected) }
                 if let links = model.links { MenuRow(title: "Send browser page to phone", symbol: "link") { links.send() }.disabled(!connected) }
+                if let screen = model.screen, screen.open.contains(.camera) { MenuRow(title: "Turn camera off", symbol: "video.slash") { screen.close(.camera) } }
                 MenuRow(title: model.ringTitle, symbol: "bell.and.waves.left.and.right") { model.toggleRing() }.disabled(!connected)
                 MenuRow(title: "Browse phone files", symbol: "folder") { model.openWindow?(.files) }
                 MenuRow(title: "Open Wasla", symbol: "house") { model.openWindow?(.home) }
