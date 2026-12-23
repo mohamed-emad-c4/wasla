@@ -2,6 +2,18 @@
 <h1 align="center">Wasla · وَصلة</h1>
 <p align="center">Your Android phone on your Mac, over your own Wi-Fi. No server, no account.</p>
 
+<p align="center">
+  <a href="https://github.com/mohamed-emad-c4/wasla/releases/latest"><img src="https://img.shields.io/github/v/release/mohamed-emad-c4/wasla?color=1a73e8" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white" alt="macOS 15 or later">
+  <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Android 10 or later">
+  <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6">
+  <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?logo=flutter&logoColor=white" alt="Flutter 3.47 or later">
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> · <a href="#what-needs-what">What needs what</a> · <a href="#quick-start">Quick start</a> · <a href="#security">Security</a> · <a href="docs/SETUP.md">Setup guide</a>
+</p>
+
 <p align="center"><img src="docs/screenshots/overview.jpg" width="820" alt="Wasla on the Mac"></p>
 
 Wasla (Arabic for "link") is a native macOS app (SwiftUI) and an Android app (Flutter and Kotlin). Scan a QR code once, and the two find each other again by themselves. It is a personal project, tried on one Mac and one Samsung phone, and you build it yourself.
