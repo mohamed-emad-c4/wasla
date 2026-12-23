@@ -21,7 +21,7 @@ public enum Scrcpy {
         case .screen: options += ["audio=false", "max_size=1920", "stay_awake=true"]
         case .app: options += ["audio=false", "new_display=1080x1920/360", "vd_destroy_content=false"]
         case let .camera(front, microphone):
-            options += ["video_source=camera", "camera_facing=" + (front ? "front" : "back"), "camera_size=1280x720", "control=false"]
+            options += ["video_source=camera", "camera_facing=" + (front ? "front" : "back"), "camera_size=1280x720", "video_bit_rate=2000000", "control=false"]
             options += microphone ? ["audio_source=mic", "audio_codec=raw"] : ["audio=false"]
         }
         return ["shell", "CLASSPATH=" + devicePath, "app_process", "/", "com.genymobile.scrcpy.Server", version] + options
