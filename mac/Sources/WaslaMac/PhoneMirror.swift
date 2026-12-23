@@ -20,6 +20,7 @@ import WaslaCore
     private let server: Server
     @ObservationIgnored private var windows: [Kind: PhoneWindow] = [:]
     @ObservationIgnored private let audio = PhonePlayer()
+    let systemCamera = SystemCamera()
     init(server: Server) {
         self.server = server
         audio.muted = true
@@ -70,12 +71,16 @@ import WaslaCore
             if kind == .camera {
                 let audio = self.audio
                 session.onAudio = { audio.play($0) }
+                // The same frames go to the window and to the Mac's "Wasla" camera.
+                let display = session.onVideo, feed = self.systemCamera.feed
+                session.onVideo = { sample in display?(sample); feed.send(sample) }
+                feed.start()
             }
             session.onEnd = { [weak self] reason in Task { @MainActor in self?.message = reason; self?.windows[kind]?.close() } }
             window.closed = { [weak self] in
                 guard let self else { return }
                 self.windows[kind] = nil; self.open.remove(kind)
-                if kind == .camera { self.audio.stop() }
+                if kind == .camera { self.audio.stop(); self.systemCamera.feed.stop() }
                 Task.detached { session.stop() }
             }
             do {
@@ -383,6 +388,7 @@ struct CameraView: View {
                 .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 260)
                 .background(Theme.gradient(0x0d2b3a, 0x0b5566), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 MirrorStatus(mirror: mirror)
+                SystemCameraCard(camera: mirror.systemCamera)
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
                         SettingText(title: "Camera", subtitle: "Which side of the phone")

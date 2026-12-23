@@ -75,7 +75,7 @@
 | الشاشة وتطبيق في شباك | محرك Swift جوه وَصلة يكلّم `scrcpy-server` (في `mac/vendor/scrcpy`)، ويعرض H.264 بـ AVFoundation | Wireless debugging |
 | أيقونات التطبيقات | قسم Phone apps يطلبها على دفعات ويحفظها في Application Support | `PackageManager`، رسايل `app_icons` و`app_icon` على اتصال التحكم |
 | Finder | سيرفر WebDAV على 127.0.0.1 بيترجم لـ `fs_*` | رسايل كتابة جديدة تحت نفس بوابة File browsing |
-| الكاميرا والمايك | نفس المحرك (`video_source=camera`). الكاميرا كجهاز في الماك (Camera Extension) متأجلة لحد حساب Apple Developer | Wireless debugging، أندرويد 12+ |
+| الكاميرا والمايك | نفس المحرك (`video_source=camera`). الكاميرا كجهاز في الماك: Camera Extension (`wasla-camera`) جوه التطبيق. التطبيق يفك H.264 ويبعت الفريمات 1280×720 لـ sink stream، والإضافة تطلعها على source stream. محتاجة توقيع بحساب مدفوع، ومن غيره البناء العادي بيطلع من غيرها | Wireless debugging، أندرويد 12+ |
 
 ## مميزات F33–F40
 | الميزة | على الماك | على الموبايل |
