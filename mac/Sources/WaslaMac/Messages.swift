@@ -130,73 +130,119 @@ struct MessagesView: View {
     let replies: Replies
     let connected: Bool
     @State private var later = false
+    @State private var showScheduled = false
     @State private var when = Date()
     @State private var sendingNow: ScheduledSms?
     private func date(_ time: Int64) -> String { Date(timeIntervalSince1970: Double(time) / 1000).formatted(date: .abbreviated, time: .shortened) }
+    private func short(_ time: Int64) -> String {
+        let date = Date(timeIntervalSince1970: Double(time) / 1000)
+        if Calendar.current.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        return Calendar.current.isDateInYesterday(date) ? "Yesterday" : date.formatted(date: .numeric, time: .omitted)
+    }
+    private var scheduled: [ScheduledSms] { messages.scheduled.items }
+    private var scheduledCount: String { scheduled.count == 1 ? "1 message" : "\(scheduled.count) messages" }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            PageHeader(symbol: "message", title: "Messages", subtitle: "SMS from your phone") {
-                if messages.loading { ProgressView().controlSize(.small) }
-                Button("Refresh", systemImage: "arrow.clockwise") { messages.refresh() }.buttonStyle(.pill).disabled(!connected)
-                Button("New message", systemImage: "square.and.pencil") { messages.compose() }.buttonStyle(.primaryPill)
-            }
-            if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }
-            if !messages.scheduled.items.isEmpty { scheduledCard }
-            HStack(spacing: 14) {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(messages.threads) { thread in row(thread) }
-                        if messages.moreThreads { Button("Older conversations") { messages.loadThreads(older: true) }.buttonStyle(.pill).padding(8) }
-                    }
-                }.card(padding: 8).frame(width: 250).frame(maxHeight: .infinity, alignment: .top)
-                conversation.card(padding: 14)
-            }
-            if !messages.note.isEmpty { Note(text: messages.note) }
-        }.onAppear { if connected { messages.refresh() } }
-    }
-    private func row(_ thread: SmsThread) -> some View {
-        Button { messages.select(thread) } label: {
-            HStack(spacing: 10) {
-                Text(String(thread.title.prefix(1)).uppercased()).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 36, height: 36).background(Theme.tint(thread.title), in: Circle()).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(thread.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
-                    Text(thread.snippet).font(.system(size: 12)).foregroundStyle(Theme.mute).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                if thread.unread > 0 {
-                    Text("\(thread.unread)").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Theme.hex(0x0a6fd0), in: Capsule())
-                        .accessibilityLabel("\(thread.unread) unread")
+        Group {
+            if messages.threads.isEmpty && messages.open == nil && scheduled.isEmpty {
+                if !connected { ContentUnavailableView("Phone Not Connected", systemImage: "wifi.slash", description: Text("Put your phone on the same Wi-Fi. Wasla reconnects on its own.")) }
+                else if messages.loading { ProgressView("Loading messages…") }
+                else { ContentUnavailableView("No Messages", systemImage: "message", description: Text(messages.note.isEmpty ? "SMS conversations on your phone appear here." : messages.note)) }
+            } else {
+                HStack(spacing: 0) {
+                    list.frame(width: 280)
+                    Divider()
+                    conversation.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .padding(9).contentShape(Rectangle())
-            .background(messages.open == thread.id ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }.buttonStyle(.plain)
+        }
+        .navigationSubtitle(scheduled.isEmpty ? "" : scheduled.count == 1 ? "1 scheduled message" : "\(scheduled.count) scheduled messages")
+        .toolbar {
+            if messages.loading && !messages.threads.isEmpty { ToolbarItem { ProgressView().controlSize(.small) } }
+            ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { messages.refresh() }.help("Refresh").disabled(!connected) }
+            ToolbarItem(placement: .primaryAction) { Button("New Message", systemImage: "square.and.pencil") { messages.compose() }.help("New message") }
+        }
+        .onAppear { if connected { messages.refresh() } }
+        .sheet(isPresented: $showScheduled) { scheduledSheet }
+        .sheet(isPresented: $later) { laterSheet }
     }
-    private var scheduledCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CardTitle("Scheduled")
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(messages.scheduled.items) { item in
+    private var list: some View {
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                if !scheduled.isEmpty {
+                    Button { showScheduled = true } label: {
                         HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("\(item.name.isEmpty ? item.to : item.name): \(item.text)").font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
-                                Text("\(date(item.at)) · \(Self.state(item))").font(.system(size: 11.5))
-                                    .foregroundStyle(item.state == "missed" || item.state == "failed" ? Theme.danger : Theme.mute).lineLimit(2)
+                            Image(systemName: "clock").font(.system(size: 17)).frame(width: 32, height: 32)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Scheduled").font(.headline)
+                                Text("\(scheduledCount) waiting on the phone").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer(minLength: 0)
-                            if item.state == "missed" { Button("Send now") { sendingNow = item }.buttonStyle(.pill) }
-                            if item.state != "sending" { Button(item.state == "pending" || item.state == "missed" ? "Cancel" : "Remove") { messages.cancelScheduled(item.id) }.buttonStyle(.pill) }
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                        }.padding(8).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                ForEach(messages.threads) { row($0) }
+                if messages.moreThreads { Button("Older Conversations") { messages.loadThreads(older: true) }.padding(8) }
+            }.padding(8)
+        }
+    }
+    private func row(_ thread: SmsThread) -> some View {
+        let selected = messages.open == thread.id
+        return Button { messages.select(thread) } label: {
+            HStack(spacing: 8) {
+                Circle().fill(thread.unread > 0 && !selected ? Color.accentColor : .clear).frame(width: 8, height: 8)
+                    .accessibilityLabel(thread.unread > 0 ? "\(thread.unread) unread" : "").accessibilityHidden(thread.unread == 0)
+                Avatar(name: thread.title)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        BidiText(thread.title).font(.headline).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(short(thread.time)).font(.subheadline).opacity(0.7)
+                    }
+                    BidiText(thread.snippet).font(.subheadline).opacity(0.7).lineLimit(1)
+                }
+            }
+            .padding(8).contentShape(Rectangle())
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .background(selected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+    private var scheduledSheet: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Scheduled Messages").font(.headline).padding(.horizontal, 20).padding(.top, 20)
+            Form {
+                Section {
+                    if scheduled.isEmpty { Text("Nothing is scheduled.").foregroundStyle(.secondary) }
+                    ForEach(scheduled) { item in
+                        Row("\(item.name.isEmpty ? item.to : item.name): \(item.text)", "\(date(item.at)) · \(Self.state(item))", warning: item.state == "missed" || item.state == "failed") {
+                            if item.state == "missed" { Button("Send Now…") { sendingNow = item } }
+                            if item.state != "sending" { Button(item.state == "pending" || item.state == "missed" ? "Cancel" : "Remove") { messages.cancelScheduled(item.id) } }
                         }.disabled(!connected)
                     }
-                }
-            }.frame(height: min(CGFloat(messages.scheduled.items.count) * 40, 140))
-        }.card(padding: 12)
+                } footer: { Footnote("The phone keeps these and sends them, even when the Mac is off.") }
+            }.formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("New Message") { showScheduled = false; messages.compose() }
+                Button("Close") { showScheduled = false }.keyboardShortcut(.defaultAction)
+            }.padding([.horizontal, .bottom], 20)
+        }
+        .frame(width: 500, height: 380)
         .confirmationDialog("Send this message now?", isPresented: Binding(get: { sendingNow != nil }, set: { if !$0 { sendingNow = nil } })) {
             Button("Send") { if let item = sendingNow { messages.sendScheduledNow(item.id) }; sendingNow = nil }
         } message: { Text("To \(sendingNow?.to ?? "")\n\(sendingNow?.text ?? "")") }
+    }
+    private var laterSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Send Later").font(.headline)
+            DatePicker("Time", selection: $when, in: Date().addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute])
+            Text("Your phone sends it, so it must be on and have signal then. Normal message charges apply.")
+                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel") { later = false }.keyboardShortcut(.cancelAction)
+                Button("Schedule") { messages.schedule(at: when); later = false }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(20).frame(width: 360)
     }
     private static func state(_ item: ScheduledSms) -> String {
         switch item.state {
@@ -209,47 +255,49 @@ struct MessagesView: View {
     }
     @ViewBuilder var conversation: some View {
         if messages.open == nil {
-            VStack(spacing: 10) {
-                Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 40, weight: .light)).accessibilityHidden(true)
-                Text("Choose a conversation.")
-            }.foregroundStyle(Theme.mute).frame(maxWidth: .infinity, maxHeight: .infinity)
+            ContentUnavailableView("No Conversation Selected", systemImage: "bubble.left.and.bubble.right")
         } else {
-            VStack(alignment: .leading, spacing: 10) {
-                if messages.open == 0 { TextField("Phone number", text: $messages.number).textFieldStyle(.roundedBorder) }
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        if messages.moreMessages { Button("Older messages") { messages.loadMessages(older: true) }.buttonStyle(.pill) }
-                        ForEach(messages.messages.reversed()) { message in
-                            VStack(alignment: message.out ? .trailing : .leading, spacing: 3) {
-                                Text(message.body).font(.system(size: 13)).textSelection(.enabled)
-                                    .padding(.horizontal, 13).padding(.vertical, 9)
-                                    .foregroundStyle(message.out ? Color.white : Theme.ink)
-                                    .background(message.out ? AnyShapeStyle(Theme.brandFill) : AnyShapeStyle(Theme.chip), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                Text(date(message.time)).font(.system(size: 10.5)).foregroundStyle(Theme.mute)
-                            }
-                            .frame(maxWidth: .infinity, alignment: message.out ? .trailing : .leading)
-                            .padding(message.out ? .leading : .trailing, 60)
-                        }
-                    }
-                }.defaultScrollAnchor(.bottom).frame(maxHeight: .infinity)
-                HStack(spacing: 10) {
-                    ReplyMenu(replies: replies) { messages.draft = $0 }
-                    TextField("Message", text: $messages.draft, axis: .vertical).textFieldStyle(.plain).lineLimit(1...4)
-                        .padding(.horizontal, 14).padding(.vertical, 9).background(Theme.chip, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    Button { when = Date().addingTimeInterval(3600); later = true } label: { Image(systemName: "clock") }
-                        .buttonStyle(.pill).help("Send later").accessibilityLabel("Send later").disabled(!connected || !messages.canSend)
-                        .popover(isPresented: $later, arrowEdge: .top) {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Send later").font(.system(size: 13.5, weight: .bold))
-                                DatePicker("Time", selection: $when, in: Date().addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute])
-                                Text("Your phone sends it, so it must be on and have signal then. Normal message charges apply.")
-                                    .font(.system(size: 11.5)).foregroundStyle(Theme.mute).fixedSize(horizontal: false, vertical: true)
-                                Button("Schedule to \(messages.number)") { messages.schedule(at: when); later = false }.buttonStyle(.primaryPill)
-                            }.padding(14).frame(width: 300)
-                        }
-                    Button("Send", systemImage: "paperplane.fill") { messages.send() }.buttonStyle(.primaryPill).disabled(!connected || !messages.canSend)
+            VStack(spacing: 8) {
+                if messages.open == 0 {
+                    TextField("Phone number", text: $messages.number, prompt: Text("Phone number")).textFieldStyle(.roundedBorder)
+                } else {
+                    BidiText(messages.threads.first { $0.id == messages.open }?.title ?? messages.number).font(.headline).lineLimit(2)
+                    Divider()
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        if messages.moreMessages { Button("Older Messages") { messages.loadMessages(older: true) } }
+                        ForEach(messages.messages.reversed()) { message in bubble(message) }
+                    }.padding(.vertical, 6)
+                }.defaultScrollAnchor(.bottom).frame(maxHeight: .infinity)
+                if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }
+                if !messages.note.isEmpty { Note(text: messages.note) }
+                composer
+            }.padding(.horizontal, 20).padding(.vertical, 12)
+        }
+    }
+    private func bubble(_ message: SmsMessage) -> some View {
+        VStack(alignment: message.out ? .trailing : .leading, spacing: 2) {
+            BidiText(message.body).textSelection(.enabled)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .foregroundStyle(message.out ? Color.white : Color.primary)
+                .background(message.out ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            Text(date(message.time)).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: message.out ? .trailing : .leading)
+        .padding(message.out ? .leading : .trailing, 60)
+    }
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            ReplyMenu(replies: replies) { messages.draft = $0 }
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField("Text Message", text: $messages.draft, prompt: Text("Text Message"), axis: .vertical).textFieldStyle(.plain).lineLimit(1...4)
+                Button { when = Date().addingTimeInterval(3600); later = true } label: { Image(systemName: "clock") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Send later").accessibilityLabel("Send later").disabled(!connected || !messages.canSend)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(.separator))
+            IconButton("arrow.up", "Send") { messages.send() }.disabled(!connected || !messages.canSend)
         }
     }
 }

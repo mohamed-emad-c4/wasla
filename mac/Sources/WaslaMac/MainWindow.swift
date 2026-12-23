@@ -2,95 +2,104 @@ import SwiftUI
 import AppKit
 import WaslaCore
 
-enum Section: String, CaseIterable, Identifiable {
-    case home = "Home", files = "Phone files", photos = "Photos", messages = "Messages", calls = "Calls", contacts = "Contacts", apps = "Phone apps", camera = "Camera", microphone = "Microphone", transfers = "Transfers", notifications = "Notifications", settings = "Settings"
+enum Page: String, CaseIterable, Identifiable {
+    case overview = "Overview", notifications = "Notifications"
+    case files = "Phone Files", photos = "Photos", transfers = "Transfers"
+    case messages = "Messages", calls = "Calls", contacts = "Contacts"
+    case apps = "Apps", camera = "Camera", microphone = "Microphone"
     var id: String { rawValue }
     var symbol: String {
         switch self {
-        case .home: "house"
+        case .overview: "house"
+        case .notifications: "bell"
         case .files: "folder"
         case .photos: "photo"
+        case .transfers: "arrow.left.arrow.right"
         case .messages: "message"
         case .calls: "phone"
         case .contacts: "person.crop.circle"
         case .apps: "square.grid.2x2"
         case .camera: "camera"
         case .microphone: "mic"
-        case .transfers: "arrow.left.arrow.right"
-        case .notifications: "bell"
-        case .settings: "gearshape"
         }
     }
+    static let groups: [(title: String, pages: [Page])] = [("", [.overview, .notifications]), ("Files", [.files, .photos, .transfers]),
+                                                         ("Communication", [.messages, .calls, .contacts]), ("Use the Phone", [.apps, .camera, .microphone])]
 }
 
 struct MainWindow: View {
     @Bindable var model: Model
-    @State private var path = ""
-    @State private var entries: [RemoteEntry] = []
-    @State private var selection = Set<String>()
-    @State private var search = ""
-    @State private var loading = false
-    @State private var message = ""
-    @State private var truncated = false
-    @State private var request = UUID()
-    @State private var confirmForget = false
-    @State private var notice = ""
-    @State private var showHistory = false
-    @State private var confirmClearHistory = false
-    let shortcuts = [("Download", "Download"), ("Camera", "DCIM/Camera"), ("Screenshots", "DCIM/Screenshots"), ("Documents", "Documents"), ("WhatsApp media", "Android/media/com.whatsapp/WhatsApp/Media"), ("All folders", "")]
+    @State private var browser: FileBrowser
+    init(model: Model) { self.model = model; _browser = State(initialValue: FileBrowser(model: model)) }
     private var connected: Bool { model.status?.connected == true }
     var body: some View {
-        HStack(spacing: 12) {
-            sidebar
-            Group {
-                if model.status?.peer == nil { PairingPage(model: model) }
-                else { content }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.top, 20).padding(.horizontal, 6)
+        Group {
+            if model.status?.peer == nil { PairingPage(model: model) }
+            else {
+                NavigationSplitView {
+                    sidebar.navigationSplitViewColumnWidth(min: 200, ideal: 224, max: 280)
+                } detail: {
+                    detail.navigationTitle(model.page.rawValue).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
         }
-        .padding(12)
-        .foregroundStyle(Theme.ink)
-        .background(Backdrop())
-        .ignoresSafeArea()
         .frame(minWidth: 860, minHeight: 560)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            let folder: String? = model.section == .files ? path : nil
-            for provider in providers { _ = provider.loadObject(ofClass: URL.self) { url, _ in if let url { Task { @MainActor in send([url], folder: folder) } } } }
+            let folder: String? = model.page == .files ? browser.path : nil
+            for provider in providers { _ = provider.loadObject(ofClass: URL.self) { url, _ in if let url { Task { @MainActor in browser.send([url], folder: folder) } } } }
             return !providers.isEmpty
         }
-        .onChange(of: model.status?.connected) { _, connected in if connected == true && model.section == .files { refresh() }; if connected == true && model.section == .photos { model.gallery?.refresh() } }
-        .onChange(of: model.section) { _, section in if section == .files { refresh() } }
+        .onChange(of: model.status?.connected) { _, connected in if connected == true && model.page == .files { browser.refresh() }; if connected == true && model.page == .photos { model.gallery?.refresh() } }
+        .onChange(of: model.page) { _, page in if page == .files { browser.refresh() } }
         .sheet(item: Binding(get: { model.editing?.editor }, set: { model.editing?.editor = $0 })) { edit in
             if let editing = model.editing { EditorSheet(editing: editing, edit: edit) }
         }
         // An upload that finishes while its folder is open should show up.
         .onChange(of: model.transfers.filter { $0.direction == .outgoing && $0.state == .done }.count) { old, new in
-            if new > old && model.section == .files { refresh(keep: true) }
+            if new > old && model.page == .files { browser.refresh(keep: true) }
         }
+    }
+
+    private func badge(_ page: Page) -> Text? {
+        let count: Int = switch page {
+        case .notifications: model.phoneNotifications.count
+        case .messages: model.texts?.threads.reduce(0) { $0 + $1.unread } ?? 0
+        case .transfers: model.running.count
+        default: 0
+        }
+        return count > 0 ? Text(Look.capped(count)) : nil
     }
     var sidebar: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            // Room for the window's own buttons.
-            Color.clear.frame(height: 30)
-            ForEach(Section.allCases) { section in SidebarItem(section: section, selected: model.section == section) { model.section = section } }
-            Spacer(minLength: 8)
-            if let error = model.error ?? model.status?.error { Note(text: error, symbol: "exclamationmark.triangle", color: Theme.danger).padding(.horizontal, 4) }
-            HStack(spacing: 10) {
-                IconTile(symbol: "iphone", size: 34)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.status?.peer ?? "No phone paired").font(.system(size: 12.5, weight: .bold)).lineLimit(1)
-                    Text(connected ? "Connected" : "Not connected").font(.system(size: 11.5)).foregroundStyle(connected ? Theme.ok : Theme.mute)
-                }
-            }.card(padding: 10, radius: 14).accessibilityElement(children: .combine)
+        List(selection: Binding(get: { model.page }, set: { if let page = $0 { model.page = page } })) {
+            ForEach(Page.groups, id: \.title) { group in
+                Section {
+                    ForEach(group.pages) { page in Label(page.rawValue, systemImage: page.symbol).badge(badge(page)).tag(page) }
+                } header: { if !group.title.isEmpty { Text(group.title) } }
+            }
         }
-        .padding(12).frame(width: 214).frame(maxHeight: .infinity)
-        .glassPanel(radius: 18)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let error = model.error ?? model.status?.error { Note(text: error, symbol: "exclamationmark.triangle", error: true) }
+                Divider()
+                VStack(alignment: .leading, spacing: 2) {
+                    BidiText(model.status?.peer ?? "Phone").font(.headline).lineLimit(2)
+                    HStack(spacing: 5) {
+                        Circle().fill(connected ? Color.green : Color.secondary).frame(width: 7, height: 7).accessibilityHidden(true)
+                        Text(model.phoneState(short: true)).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }.accessibilityElement(children: .combine)
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
-    @ViewBuilder var content: some View {
-        switch model.section {
-        case .home: home
-        case .files: files.onAppear { refresh() }
+    @ViewBuilder var detail: some View {
+        switch model.page {
+        case .overview: OverviewPage(model: model)
+        case .notifications: NotificationsPage(model: model)
+        case .files: FilesPage(model: model, browser: browser).onAppear { browser.refresh() }
         case .photos:
             if let gallery = model.gallery { GalleryView(gallery: gallery, connected: connected) }
+        case .transfers: TransfersPage(model: model)
         case .messages:
             if let texts = model.texts { MessagesView(messages: texts, replies: model.replies, connected: connected) }
         case .calls:
@@ -103,324 +112,264 @@ struct MainWindow: View {
             if let screen = model.screen { CameraView(mirror: screen, connected: connected) }
         case .microphone:
             if let screen = model.screen { MicrophoneView(mirror: screen, connected: connected) }
-        case .transfers: transfersPage
-        case .notifications: notificationsPage
-        case .settings: settings
         }
-    }
-
-    // MARK: Home
-    var home: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                hero
-                if let screen = model.screen { ScreenCard(mirror: screen) }
-                if let calls = model.calls { CallCard(calls: calls) }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 4), spacing: 14) {
-                    ActionTile(title: "Phone files", subtitle: "Browse and download", symbol: "folder.fill", from: 0x0a6fd0, to: 0x3aa8ff) { model.section = .files }
-                    if let links = model.links { ActionTile(title: "Send a link", subtitle: "Browser page or copied link", symbol: "link", from: 0x00695f, to: 0x0b9a8a) { links.send() }.disabled(!connected) }
-                    if let disk = model.disk { ActionTile(title: "Open in Finder", subtitle: "Phone storage as a disk", symbol: "externaldrive.fill", from: 0x4a4fc4, to: 0x7c7ff0) { disk.open() }.disabled(!connected || disk.busy) }
-                    ActionTile(title: "Phone camera", subtitle: "Back or front", symbol: "camera.fill", from: 0xa2477a, to: 0xd9699f) { model.section = .camera }
-                }
-                if let links = model.links, !links.message.isEmpty { Note(text: links.message) }
-                if let disk = model.disk { DiskStatus(disk: disk) }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 14, alignment: .top)], spacing: 14) {
-                    if let media = model.media { MediaCard(media: media, connected: connected) }
-                    VStack(alignment: .leading, spacing: 12) {
-                        CardTitle("Recent notifications")
-                        if model.phoneNotifications.isEmpty { Text("No notifications.").font(.system(size: 12.5)).foregroundStyle(Theme.mute) }
-                        ForEach(Array(model.phoneNotifications.prefix(5))) { item in
-                            HStack(spacing: 10) {
-                                AppIcon(data: item.icon, name: item.app, size: 30)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text("\(item.app) · \(item.title)").font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                                    if !item.text.isEmpty { Text(item.text).font(.system(size: 12)).foregroundStyle(Theme.mute).lineLimit(1) }
-                                }
-                            }
-                        }
-                    }.card()
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    CardTitle("Recent transfers")
-                    if model.transfers.isEmpty { Text("No transfers yet.").font(.system(size: 12.5)).foregroundStyle(Theme.mute) }
-                    ForEach(Array(model.transfers.suffix(5))) { TransferRow(transfer: $0, model: model) }
-                }.card()
-                DropZone(text: "Drop files here to send to Downloads on your phone.")
-            }.padding(2).padding(.bottom, 8)
-        }
-    }
-    var hero: some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 7) {
-                    Circle().fill(connected ? Theme.ok : Theme.mute).frame(width: 8, height: 8)
-                    Text(connected ? "Connected on the same Wi-Fi" : "Waiting for phone").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(connected ? Theme.ok : Theme.mute)
-                }
-                Text(model.status?.peer ?? "Phone").font(.system(size: 28, weight: .bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
-                BatteryLabel(model: model)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { heroButtons }
-                    VStack(alignment: .leading, spacing: 8) { heroButtons }
-                }
-                Text("In the phone screen window: click and drag to touch, right-click or Escape for Back, ⌘V to paste.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.mute).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 360, alignment: .leading)
-            }.layoutPriority(1)
-            Spacer(minLength: 0)
-            ViewThatFits(in: .horizontal) {
-                LinkIllustration(connected: connected).frame(width: 260, height: 123)
-                Color.clear.frame(width: 0, height: 0)
-            }
-        }
-        .padding(.horizontal, 24).padding(.vertical, 20)
-        .surface(LinearGradient(colors: [Theme.heroStart, Theme.heroEnd], startPoint: .topLeading, endPoint: .bottomTrailing), RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-    @ViewBuilder var heroButtons: some View {
-        if let screen = model.screen { Button("Show phone screen", systemImage: "rectangle.on.rectangle") { screen.show(.screen, title: "Phone screen") }.buttonStyle(.primaryPill).disabled(!connected || screen.busy) }
-        Button("Send files", systemImage: "square.and.arrow.up") { model.chooseFiles() }.buttonStyle(.pill)
-        Button(model.ringTitle, systemImage: "bell.and.waves.left.and.right") { model.toggleRing() }.buttonStyle(.pill).disabled(!connected)
-    }
-
-    // MARK: Transfers and notifications
-    var transfersPage: some View {
-        let running = model.transfers.filter { $0.state == .active || $0.state == .queued }.count
-        return VStack(alignment: .leading, spacing: 14) {
-            PageHeader(symbol: "arrow.left.arrow.right", title: "Transfers", subtitle: running == 0 ? "Nothing in progress" : "\(running) in progress") {
-                Picker("Show", selection: $showHistory) { Text("Now").tag(false); Text("History").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                if showHistory { Button("Clear history", systemImage: "trash") { confirmClearHistory = true }.buttonStyle(.pill).disabled(model.history.isEmpty)
-                    .confirmationDialog("Clear the transfer history? Files are not deleted.", isPresented: $confirmClearHistory) { Button("Clear history", role: .destructive) { model.server?.clearHistory() } } }
-                else { Button("Clear finished", systemImage: "checkmark") { model.server?.clearFinishedTransfers() }.buttonStyle(.pill) }
-            }
-            if showHistory {
-                if model.history.isEmpty { EmptyState(symbol: "clock", text: "Nothing sent or received yet.") }
-                else { ScrollView { LazyVStack(spacing: 8) { ForEach(model.history) { HistoryRow(record: $0).card(padding: 10, radius: 14) } }.padding(2) } }
-            }
-            else if model.transfers.isEmpty { EmptyState(symbol: "tray", text: "No transfers yet.") }
-            else { ScrollView { LazyVStack(spacing: 12) { ForEach(model.transfers) { TransferRow(transfer: $0, model: model).card(padding: 14) } }.padding(2) } }
-        }
-    }
-    var notificationsPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            PageHeader(symbol: "bell", title: "Notifications", subtitle: "Dismissing here also dismisses on the phone")
-            if model.phoneNotifications.isEmpty { EmptyState(symbol: "bell.slash", text: "No notifications.") }
-            else { ScrollView { LazyVStack(spacing: 12) { ForEach(model.phoneNotifications) { NotificationRow(notification: $0, model: model).card(padding: 14) } }.padding(2) } }
-        }
-    }
-
-    // MARK: Settings
-    var settings: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                PageHeader(symbol: "gearshape", title: "Settings", subtitle: "Wasla on this Mac")
-                VStack(alignment: .leading, spacing: 18) {
-                    SettingToggle(title: "Launch at login", subtitle: "Start Wasla when you sign in", isOn: Binding(get: { model.login }, set: { model.setLogin($0) }))
-                    if let clipboard = model.clipboard {
-                        SettingToggle(title: "Share clipboard with phone", subtitle: "Copy on one, paste on the other", isOn: Binding(get: { clipboard.enabled }, set: { clipboard.setEnabled($0) }))
-                        if !clipboard.note.isEmpty { Note(text: clipboard.note, symbol: "doc.on.clipboard") }
-                    }
-                    if let remote = model.remote {
-                        SettingToggle(title: "Let the phone control volume and slides", subtitle: "Slides need the Accessibility permission", isOn: Binding(get: { remote.enabled }, set: { remote.setEnabled($0) }))
-                        if remote.needsAccessibility { Note(text: "To change slides, allow Wasla in System Settings, Privacy & Security, Accessibility.", symbol: "exclamationmark.triangle") }
-                    }
-                    SettingText(title: "Save received files to", subtitle: "Downloads")
-                    HStack {
-                        SettingText(title: "Photos sent to the phone", subtitle: "Originals on the Mac are never changed")
-                        Picker("Photos sent to the phone", selection: $model.photoChoice) {
-                            Text("Ask every time").tag("ask")
-                            ForEach(PhotoSize.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
-                        }.labelsHidden().fixedSize()
-                    }
-                }.card(padding: 18)
-                RepliesSettings(replies: model.replies)
-                HStack(spacing: 12) {
-                    IconTile(symbol: "iphone")
-                    SettingText(title: model.status?.peer ?? "Phone", subtitle: "Paired")
-                    Button("Forget this phone", role: .destructive) { confirmForget = true }.buttonStyle(.pill)
-                        .confirmationDialog("Forget this phone?", isPresented: $confirmForget) { Button("Forget phone", role: .destructive) { model.server?.forget() } }
-                }.card(padding: 18)
-            }.padding(2)
-        }
-    }
-
-    // MARK: Phone files
-    var files: some View {
-        let shown = entries.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }.sorted { a, b in a.isDirectory != b.isDirectory ? a.isDirectory : a.name.localizedStandardCompare(b.name) == .orderedAscending }
-        return VStack(alignment: .leading, spacing: 12) {
-            PageHeader(symbol: "folder", title: "Phone files", subtitle: (["Internal storage"] + path.split(separator: "/").map(String.init)).joined(separator: " › ")) {
-                Button { refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.pill).help("Refresh").accessibilityLabel("Refresh")
-                Button("Upload to phone…", systemImage: "square.and.arrow.up") { chooseUpload() }.buttonStyle(.pill)
-                Button("Edit", systemImage: "pencil") { if let name = selection.first { model.editing?.open(join(name)) } }.buttonStyle(.pill)
-                    .disabled(!connected || !editable(selection) || model.editing?.opening == true)
-                Button("Download", systemImage: "square.and.arrow.down") { download(selection) }.buttonStyle(.primaryPill).disabled(selection.isEmpty)
-            }
-            // Wraps onto more rows instead of cutting the names in a narrow window.
-            FlowRow(spacing: 8) {
-                ForEach(shortcuts, id: \.1) { shortcut in
-                    Button(shortcut.0) { navigate(shortcut.1) }.buttonStyle(.pill).fixedSize()
-                        .overlay(Capsule().strokeBorder(Theme.accent, lineWidth: path == shortcut.1 ? 1.5 : 0))
-                        .accessibilityAddTraits(path == shortcut.1 ? .isSelected : [])
-                }
-            }
-            HStack(spacing: 4) {
-                Button("Internal storage") { navigate("") }
-                ForEach(Array(path.split(separator: "/").enumerated()), id: \.offset) { index, component in
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.mute)
-                    Button(String(component)) { navigate(path.split(separator: "/").prefix(index + 1).joined(separator: "/")) }
-                }
-            }.buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent).lineLimit(1)
-            SearchField(prompt: "Search this folder", text: $search)
-            if let editing = model.editing {
-                EditsCard(editing: editing)
-                if !editing.note.isEmpty { Note(text: editing.note) }
-            }
-            if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }
-            else if loading { ProgressView("Loading files…") }
-            else if !message.isEmpty { Note(text: message, symbol: "exclamationmark.triangle") }
-            if !notice.isEmpty { Note(text: notice) }
-            if truncated { Note(text: "Only the first 5,000 items are shown.") }
-            if !loading && message.isEmpty && shown.isEmpty && connected { Note(text: "This folder is empty.", symbol: "folder") }
-            VStack(spacing: 4) {
-                HStack { Text("NAME").frame(maxWidth: .infinity, alignment: .leading); Text("MODIFIED").frame(width: 120, alignment: .leading); Text("SIZE").frame(width: 80, alignment: .trailing) }
-                    .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.mute).padding(.horizontal, 16).padding(.top, 6)
-                List(selection: $selection) {
-                    ForEach(shown, id: \.name) { entry in
-                        HStack {
-                            HStack(spacing: 10) {
-                                Image(systemName: entry.isDirectory ? "folder.fill" : Self.symbol(entry.name)).foregroundStyle(entry.isDirectory ? Theme.hex(0x0a7fd9) : Theme.mute).frame(width: 20)
-                                Text(entry.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                            Text(entry.modified, style: .date).frame(width: 120, alignment: .leading).font(.system(size: 12)).foregroundStyle(Theme.mute)
-                            Text(entry.isDirectory ? "—" : ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file)).frame(width: 80, alignment: .trailing).font(.system(size: 12)).foregroundStyle(Theme.mute)
-                        }.frame(height: 26).listRowSeparator(.hidden).tag(entry.name)
-                    }
-                }
-                .listStyle(.inset).scrollContentBackground(.hidden)
-                // The list's own double-click action keeps single-click selection working.
-                .contextMenu(forSelectionType: String.self) { names in
-                    Button("Download") { download(names) }.disabled(names.isEmpty)
-                    Button("Edit") { if let name = names.first { model.editing?.open(join(name)) } }.disabled(!editable(names))
-                } primaryAction: { names in
-                    if let name = names.first, names.count == 1, entries.first(where: { $0.name == name })?.isDirectory == true { navigate(join(name)) }
-                }
-            }.card(padding: 4)
-            DropZone(text: "Drop files here to upload them to this folder")
-        }
-    }
-    private static func symbol(_ name: String) -> String {
-        switch (name as NSString).pathExtension.lowercased() {
-        case "jpg", "jpeg", "png", "heic", "gif", "webp": "photo"
-        case "mp4", "mov", "mkv", "3gp": "film"
-        case "mp3", "m4a", "opus", "ogg", "wav": "music.note"
-        case "zip", "rar", "7z": "doc.zipper"
-        default: "doc"
-        }
-    }
-    private func editable(_ names: Set<String>) -> Bool { names.count == 1 && entries.first { $0.name == names.first }?.isDirectory == false }
-    func join(_ name: String) -> String { path.isEmpty ? name : path + "/" + name }
-    func navigate(_ next: String) { path = next; selection.removeAll(); search = ""; notice = ""; refresh() }
-    func refresh(keep: Bool = false) {
-        let token = UUID(); request = token; message = ""
-        if !keep { loading = true; entries = []; truncated = false }
-        model.server?.listFiles(path: path) { result in Task { @MainActor in
-            guard request == token else { return }; loading = false
-            switch result { case .success(let listing): entries = listing.entries; truncated = listing.truncated
-            case .failure(let error): message = errorText(error) }
-        } }
-    }
-    func download(_ names: Set<String>) {
-        notice = "Preparing download…"
-        model.server?.download(paths: names.map { join($0) }) { result in Task { @MainActor in
-            switch result {
-            case .success(let count): notice = count == 1 ? "1 file is downloading to Downloads." : "\(count) files are downloading to Downloads."
-            case .failure(let error): notice = errorText(error)
-            }
-        } }
-    }
-    func chooseUpload() { let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = false; if panel.runModal() == .OK { send(panel.urls, folder: path) } }
-    func send(_ urls: [URL], folder: String?) {
-        let files = urls.filter { !$0.hasDirectoryPath && ((try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true) }
-        notice = files.count < urls.count ? "Folders can't be uploaded yet. Choose files." : ""
-        guard !files.isEmpty else { return }
-        model.send(files, toFolder: folder)
-    }
-    func errorText(_ error: BrowseError) -> String {
-        switch error { case .not_allowed: return "Allow file access in Wasla on your phone."
-        case .disabled: return "File browsing is turned off on your phone."
-        case .timeout: return "No answer from the phone. Make sure Wasla on the phone is up to date."
-        case .notConnected: return "Phone is not connected."
-        case .not_found: return "This folder or file was not found on your phone."
-        case .invalid_path: return "This folder path is not valid."
-        case .too_many: return "Too many files were selected. Select fewer files."
-        case .io: return "Could not access files on your phone." }
     }
 }
+
+extension Model {
+    var running: [Transfer] { transfers.filter { $0.state == .active || $0.state == .queued } }
+    /// "Connected · 78%", with what is known.
+    func phoneState(short: Bool) -> String {
+        guard status?.connected == true else { return "Not connected" }
+        var parts = [short ? "Connected" : "Connected over Wi-Fi, encrypted"]
+        if let phone = phoneFeatures, let battery = phone.battery { parts.append((short ? "" : "Battery ") + "\(battery)%" + (phone.charging ? ", charging" : "")) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: Overview
+struct OverviewPage: View {
+    let model: Model
+    private var connected: Bool { model.status?.connected == true }
+    var body: some View {
+        Form {
+            if let calls = model.calls { CallSection(calls: calls) }
+            Section {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        BidiText(model.status?.peer ?? "Phone").font(.title2.bold()).lineLimit(2)
+                        HStack(spacing: 5) {
+                            Circle().fill(connected ? Color.green : Color.secondary).frame(width: 7, height: 7).accessibilityHidden(true)
+                            Text(connected ? model.phoneState(short: false) : "Waiting for phone").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Button(model.ringTitle, systemImage: "bell.and.waves.left.and.right") { model.toggleRing() }.disabled(!connected)
+                    Button("Send Files…", systemImage: "square.and.arrow.up") { model.chooseFiles() }
+                }
+                if let disk = model.disk {
+                    Row("Open phone storage in Finder", disk.message.isEmpty ? "Deleted or replaced files move to “Wasla Trash” on the phone." : disk.message) {
+                        if disk.busy { ProgressView().controlSize(.small) }
+                        if disk.mounted != nil { Button("Eject", systemImage: "eject") { disk.eject() } }
+                        Button("Open") { disk.open() }.disabled(!connected || disk.busy)
+                    }
+                }
+                if let links = model.links {
+                    Row("Send the browser page to the phone", links.message.isEmpty ? "Or the link you copied" : links.message) {
+                        Button("Send") { links.send() }.disabled(!connected)
+                    }
+                }
+            }
+            if let screen = model.screen, screen.busy || !screen.message.isEmpty || screen.needsPairing || screen.open.contains(.screen) {
+                Section("Phone Screen") {
+                    if screen.open.contains(.screen) {
+                        Row("The screen window is open", "Click and drag to touch, right-click or Escape for Back, ⌘V to paste.") { Button("Close") { screen.close(.screen) } }
+                    }
+                    MirrorStatus(mirror: screen)
+                }
+            }
+            if let media = model.media { MediaSection(media: media, connected: connected) }
+            if !model.phoneNotifications.isEmpty {
+                Section {
+                    ForEach(Array(model.phoneNotifications.prefix(3))) { item in
+                        Row(title: item.title.isEmpty ? item.app : item.title, subtitle: item.text) { AppTile(data: item.icon, name: item.app) } trail: { NotificationAge(time: item.time) }
+                    }
+                } header: { SectionTitle("Notifications") { model.page = .notifications } }
+            }
+            if !model.transfers.isEmpty {
+                Section {
+                    ForEach(Array(model.transfers.suffix(5))) { TransferRow(transfer: $0, model: model) }
+                } header: { SectionTitle("Transfers") { model.page = .transfers } }
+            }
+            Section { } footer: { Footnote("Drop files anywhere in this window to send them to Downloads on the phone.") }
+        }
+        .pageForm()
+        .toolbar {
+            if let screen = model.screen {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { screen.show(.screen, title: "Phone screen") } label: { Label("Show Phone Screen", systemImage: "rectangle.on.rectangle").labelStyle(.titleAndIcon) }
+                        .buttonStyle(.borderedProminent).disabled(!connected || screen.busy)
+                }
+            }
+        }
+    }
+}
+private struct SectionTitle: View {
+    let title: String
+    let all: () -> Void
+    init(_ title: String, all: @escaping () -> Void) { self.title = title; self.all = all }
+    var body: some View {
+        HStack { Text(title); Spacer(); Button("Show All", action: all).buttonStyle(.link).font(.callout) }
+    }
+}
+struct NotificationAge: View {
+    let time: Int64
+    var body: some View {
+        if time > 0 { Text(Date(timeIntervalSince1970: Double(time) / 1000).formatted(.relative(presentation: .named, unitsStyle: .narrow))).font(.subheadline).foregroundStyle(.secondary) }
+    }
+}
+
+// MARK: Notifications
+struct NotificationsPage: View {
+    let model: Model
+    var body: some View {
+        Group {
+            if model.phoneNotifications.isEmpty { ContentUnavailableView("No Notifications", systemImage: "bell.slash", description: Text("New notifications from the phone appear here.")) }
+            else {
+                Form {
+                    ForEach(model.phoneNotifications) { NotificationSection(notification: $0, model: model) }
+                    Section { } footer: { Footnote("Dismissing here also dismisses on the phone.") }
+                }.pageForm()
+            }
+        }.navigationSubtitle(model.phoneNotifications.isEmpty ? "" : model.phoneNotifications.count == 1 ? "1 notification" : "\(model.phoneNotifications.count) notifications")
+    }
+}
+private struct NotificationSection: View {
+    let notification: PhoneNotification
+    let model: Model
+    @State private var reply = ""
+    private func send() {
+        guard !reply.isEmpty else { return }
+        model.server?.replyNotification(notification.key, text: reply); reply = ""
+    }
+    var body: some View {
+        Section {
+            HStack(alignment: .top, spacing: 10) {
+                AppTile(data: notification.icon, name: notification.app)
+                VStack(alignment: .leading, spacing: 2) {
+                    BidiText(notification.title).font(.headline)
+                    if !notification.text.isEmpty { BidiText(notification.text).textSelection(.enabled) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                NotificationAge(time: notification.time)
+            }
+            if notification.canReply {
+                HStack(spacing: 8) {
+                    ReplyMenu(replies: model.replies) { reply = $0 }
+                    TextField("Reply", text: $reply, prompt: Text("Reply")).labelsHidden().textFieldStyle(.roundedBorder).onSubmit(send)
+                    IconButton("paperplane.fill", "Send", action: send).disabled(reply.isEmpty)
+                }
+            }
+        } header: {
+            HStack {
+                Text(notification.app)
+                Spacer()
+                Button("Dismiss") { model.server?.dismissNotification(notification.key) }.buttonStyle(.link).font(.callout)
+            }
+        }
+    }
+}
+
+// MARK: Transfers
+struct TransfersPage: View {
+    let model: Model
+    @State private var showHistory = false
+    @State private var confirmClear = false
+    var body: some View {
+        Group {
+            if showHistory { history }
+            else if model.transfers.isEmpty { ContentUnavailableView("No Transfers", systemImage: "arrow.left.arrow.right", description: Text("Drop files on this window or on the menu bar icon.")) }
+            else { Form { Section { ForEach(model.transfers) { TransferRow(transfer: $0, model: model) } } }.pageForm() }
+        }
+        .navigationSubtitle(model.running.isEmpty ? "Nothing in progress" : "\(model.running.count) in progress")
+        .toolbar {
+            ToolbarItem { Picker("Show", selection: $showHistory) { Text("Current").tag(false); Text("History").tag(true) }.pickerStyle(.segmented) }
+            ToolbarItem(placement: .primaryAction) {
+                if showHistory { Button("Clear History…") { confirmClear = true }.disabled(model.history.isEmpty) }
+                else { Button("Clear Finished") { model.server?.clearFinishedTransfers() } }
+            }
+        }
+        .confirmationDialog("Clear the transfer history? Files are not deleted.", isPresented: $confirmClear) { Button("Clear history", role: .destructive) { model.server?.clearHistory() } }
+    }
+    private var days: [(title: String, records: [TransferRecord])] {
+        var result: [(title: String, records: [TransferRecord])] = []
+        for record in model.history {
+            let title = Calendar.current.isDateInToday(record.date) ? "Today" : Calendar.current.isDateInYesterday(record.date) ? "Yesterday" : record.date.formatted(date: .abbreviated, time: .omitted)
+            if result.last?.title == title { result[result.count - 1].records.append(record) } else { result.append((title, [record])) }
+        }
+        return result
+    }
+    @ViewBuilder private var history: some View {
+        if model.history.isEmpty { ContentUnavailableView("No History", systemImage: "clock", description: Text("Everything sent and received is listed here.")) }
+        else {
+            // A list, not a form: the history can be long.
+            List { ForEach(days, id: \.records.first?.id) { day in Section(day.title) { ForEach(day.records) { HistoryRow(record: $0) } } } }
+        }
+    }
+}
+
+struct TransferRow: View {
+    let transfer: Transfer
+    let model: Model
+    var state: String {
+        switch transfer.state {
+        case .queued: return model.status?.connected == true ? "Queued" : "Waiting for phone"
+        case .active: return "Transferring"
+        case .done: return "Finished"
+        case .cancelled: return "Cancelled"
+        case .failed(let reason):
+            let messages = ["io": "Could not read or write the file", "not_found": "File not found", "changed": "File changed during transfer", "no_space": "Not enough disk space", "hash_mismatch": "File verification failed", "busy": "Phone is busy", "cancelled": "Cancelled by phone"]
+            return "Failed: " + (messages[reason] ?? reason.replacingOccurrences(of: "_", with: " "))
+        }
+    }
+    private var failed: Bool { if case .failed = transfer.state { true } else { false } }
+    private var running: Bool { transfer.state == .active || transfer.state == .queued }
+    var detail: String {
+        let size = transfer.done == transfer.total ? Look.bytes(transfer.total) : "\(Look.bytes(transfer.done)) of \(Look.bytes(transfer.total))"
+        return [size, transfer.direction == .incoming ? "From phone" : "To phone", state].joined(separator: " · ")
+    }
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: Look.fileIcon(transfer.name)).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Look.fileName(transfer.name)).lineLimit(1).truncationMode(.middle).help(transfer.name)
+                if running { ProgressView(value: Double(min(transfer.done, transfer.total)), total: Double(max(transfer.total, 1))).controlSize(.small) }
+                Text(detail).font(.subheadline).foregroundStyle(failed ? Color.red : Color.secondary).lineLimit(2).monospacedDigit()
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            switch transfer.state {
+            case .queued, .active: IconButton("xmark", "Cancel") { model.server?.cancel(id: transfer.id) }
+            case .done: if transfer.direction == .incoming, let url = transfer.finalPath { IconButton("magnifyingglass", "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
+            default: EmptyView()
+            }
+        }
+    }
+}
+
 struct HistoryRow: View {
     let record: TransferRecord
     private var detail: String {
         let result = record.outcome == "done" ? (record.direction == .incoming ? "Received" : "Sent")
             : record.outcome == "cancelled" ? "Cancelled" : "Failed"
-        return [result, ByteCountFormatter.string(fromByteCount: record.size, countStyle: .file), record.date.formatted(date: .abbreviated, time: .shortened)].joined(separator: " · ")
+        return [result, Look.bytes(record.size), record.date.formatted(date: .omitted, time: .shortened)].joined(separator: " · ")
     }
     var body: some View {
         HStack(spacing: 10) {
-            IconTile(symbol: record.direction == .incoming ? "arrow.down" : "arrow.up", size: 30)
+            Image(nsImage: Look.fileIcon(record.name)).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(record.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                Text(detail).font(.system(size: 12)).foregroundStyle(record.outcome == "failed" ? Theme.danger : Theme.mute)
-            }
-            Spacer(minLength: 0)
+                Text(Look.fileName(record.name)).lineLimit(1).truncationMode(.middle).help(record.name)
+                Text(detail).font(.subheadline).foregroundStyle(record.outcome == "failed" ? Color.red : Color.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
             if record.direction == .incoming, let path = record.path, FileManager.default.fileExists(atPath: path) {
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }.buttonStyle(.pill)
+                IconButton("magnifyingglass", "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
             }
         }
     }
 }
-struct NotificationRow: View {
-    let notification: PhoneNotification
-    let model: Model
-    @State private var reply = ""
-    private var source: String {
-        guard notification.time > 0 else { return notification.app }
-        return notification.app + " · " + Date(timeIntervalSince1970: Double(notification.time) / 1000).formatted(.relative(presentation: .named))
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
-                AppIcon(data: notification.icon, name: notification.app, size: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(source).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Theme.mute)
-                    Text(notification.title).font(.system(size: 14, weight: .semibold))
-                    Text(notification.text).font(.system(size: 13)).textSelection(.enabled)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Button { model.server?.dismissNotification(notification.key) } label: { Image(systemName: "xmark") }.buttonStyle(.pill).help("Dismiss").accessibilityLabel("Dismiss")
-            }
-            if notification.canReply {
-                HStack(spacing: 10) {
-                    ReplyMenu(replies: model.replies) { reply = $0 }
-                    TextField("Reply", text: $reply).textFieldStyle(.plain).padding(.horizontal, 14).frame(height: 32).background(Theme.chip, in: Capsule())
-                    Button("Send", systemImage: "paperplane.fill") { model.server?.replyNotification(notification.key, text: reply); reply = "" }.buttonStyle(.primaryPill).disabled(reply.isEmpty)
-                }
-            }
-        }
-    }
-}
-/// The sending app's logo, as the phone sent it.
-struct AppIcon: View {
-    let data: Data?
-    var name = ""
-    var size: CGFloat = 20
-    var body: some View {
-        if let data, let image = NSImage(data: data) { Image(nsImage: image).resizable().frame(width: size, height: size).accessibilityHidden(true) }
-        else { IconTile(symbol: "bell.fill", fill: AnyShapeStyle(Theme.tint(name)), size: size) }
-    }
-}
-struct PairingView: View {
+
+// MARK: Pairing
+/// The window before any phone is paired.
+struct PairingPage: View {
     let model: Model
     var body: some View {
-        VStack(spacing: 12) {
-            QRCode(model: model)
-            Text("Open Wasla on your phone and scan this code. Keep both devices on the same Wi-Fi.").font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
-        }.frame(maxWidth: .infinity)
+        ScrollView {
+            VStack(spacing: 14) {
+                Text("Pair Your Phone").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text("Open Wasla on your phone, tap Scan QR Code, and point it at this code.")
+                    .multilineTextAlignment(.center).frame(maxWidth: 380)
+                QRCode(model: model)
+                Text("Both devices on the same Wi-Fi. Everything is encrypted and stays on your network.")
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if let error = model.error ?? model.status?.error { Note(text: error, symbol: "exclamationmark.triangle", error: true) }
+            }.padding(40).frame(maxWidth: .infinity)
+        }.defaultScrollAnchor(.center).navigationTitle("Wasla")
     }
 }
 struct QRCode: View {
@@ -428,117 +377,9 @@ struct QRCode: View {
     var body: some View {
         if let uri = model.status?.uri, let qr = model.qr(uri) {
             // Whole multiples of the module size keep the code sharp. White in both appearances.
-            Image(nsImage: qr).interpolation(.none).resizable().frame(width: qr.size.width * floor(248 / qr.size.width), height: qr.size.height * floor(248 / qr.size.height))
-                .frame(width: 272, height: 272).background(.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            Image(nsImage: qr).interpolation(.none).resizable().frame(width: qr.size.width * floor(216 / qr.size.width), height: qr.size.height * floor(216 / qr.size.height))
+                .frame(width: 240, height: 240).background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .accessibilityLabel("Pairing QR code")
-        } else { ProgressView("Preparing pairing code…").frame(width: 272, height: 272) }
-    }
-}
-/// The window before any phone is paired.
-struct PairingPage: View {
-    let model: Model
-    var body: some View {
-        ScrollView {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 44) { steps; code }
-                VStack(spacing: 24) { steps; code }
-            }.frame(maxWidth: .infinity).padding(.vertical, 40)
-        }.defaultScrollAnchor(.center)
-    }
-    private var steps: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            LinkIllustration(connected: false).frame(width: 340, height: 160)
-            Text("Connect your phone").font(.system(size: 28, weight: .bold)).accessibilityAddTraits(.isHeader)
-            step("iphone", "Open Wasla on your phone")
-            step("qrcode", "Tap Scan QR and point at this code")
-            step("lock.fill", "Stay on the same Wi-Fi. Everything is encrypted.")
-        }.frame(width: 340)
-    }
-    private var code: some View { QRCode(model: model).card(padding: 14, radius: 28).fixedSize() }
-    private func step(_ symbol: String, _ text: String) -> some View {
-        HStack(spacing: 12) { IconTile(symbol: symbol, size: 30); Text(text).font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true) }
-    }
-}
-
-// MARK: Small pieces
-private struct SidebarItem: View {
-    let section: Section
-    let selected: Bool
-    let action: () -> Void
-    @State private var hovering = false
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: section.symbol).frame(width: 20)
-                Text(section.rawValue)
-                Spacer(minLength: 0)
-            }
-            .font(.system(size: 13, weight: selected ? .bold : .medium))
-            .foregroundStyle(selected ? Color.white : Theme.ink)
-            .padding(.horizontal, 10).frame(height: 34).contentShape(Rectangle())
-            .background {
-                let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
-                if selected { shape.fill(Theme.brandFill) } else if hovering { shape.fill(Theme.selected) }
-            }
-        }
-        .buttonStyle(.plain).onHover { hovering = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-private struct ActionTile: View {
-    let title, subtitle, symbol: String
-    let from, to: Int
-    let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                IconTile(symbol: symbol, fill: AnyShapeStyle(Theme.gradient(from, to)))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 13.5, weight: .semibold))
-                    Text(subtitle).font(.system(size: 11.5)).foregroundStyle(Theme.mute).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
-                }
-            }.card(padding: 14).opacity(enabled ? 1 : 0.5).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-}
-struct SettingText: View {
-    let title, subtitle: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 13.5, weight: .semibold))
-            Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.mute)
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-struct SettingToggle: View {
-    let title, subtitle: String
-    @Binding var isOn: Bool
-    var body: some View {
-        HStack {
-            SettingText(title: title, subtitle: subtitle).accessibilityHidden(true)
-            Toggle(title, isOn: $isOn).toggleStyle(.switch).labelsHidden().accessibilityHint(subtitle)
-        }
-    }
-}
-struct SearchField: View {
-    let prompt: String
-    @Binding var text: String
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Theme.mute).accessibilityHidden(true)
-            TextField(prompt, text: $text).textFieldStyle(.plain)
-        }
-        .padding(.horizontal, 14).frame(height: 34)
-        .background(Theme.chip, in: Capsule()).overlay(Capsule().strokeBorder(Theme.edge))
-    }
-}
-struct EmptyState: View {
-    let symbol, text: String
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 40, weight: .light)).accessibilityHidden(true)
-            Text(text)
-        }.foregroundStyle(Theme.mute).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else { ProgressView("Preparing pairing code…").frame(width: 240, height: 240) }
     }
 }

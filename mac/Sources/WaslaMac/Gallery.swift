@@ -90,51 +90,61 @@ struct GalleryView: View {
         if calendar.isDateInYesterday(date) { return "Yesterday" }
         return calendar.isDate(date, equalTo: Date(), toGranularity: .year) ? date.formatted(.dateTime.month(.wide).day()) : date.formatted(.dateTime.month(.wide).day().year())
     }
+    private var subtitle: String {
+        if !gallery.selection.isEmpty { return "\(gallery.selection.count.formatted()) selected" }
+        return gallery.items.isEmpty ? "" : gallery.items.count == 1 ? "1 photo" : "\(gallery.items.count.formatted()) photos"
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            PageHeader(symbol: "photo", title: "Photos", subtitle: gallery.selection.isEmpty ? "The newest photos on your phone" : "\(gallery.selection.count) selected") {
-                Button("Refresh", systemImage: "arrow.clockwise") { gallery.refresh() }.buttonStyle(.pill).disabled(!connected)
-                Picker("Download as", selection: $gallery.downloadSize) { ForEach(PhotoSize.allCases, id: \.rawValue) { Text($0.title).tag($0) } }.labelsHidden().fixedSize()
-                Button("Download", systemImage: "square.and.arrow.down") { gallery.download() }.buttonStyle(.primaryPill).disabled(!connected || gallery.selection.isEmpty)
-            }
-            if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }
-            else if gallery.loading && gallery.items.isEmpty { ProgressView("Loading photos…") }
-            if !gallery.message.isEmpty { Note(text: gallery.message) }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(days, id: \.items.first?.id) { day in
-                        Text(day.title).font(.system(size: 13, weight: .bold)).accessibilityAddTraits(.isHeader)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {
-                            ForEach(day.items) { cell($0) }
-                        }
-                    }
-                }.padding(4)
-                // Lazy, so it appears only once the end is scrolled to.
-                LazyVStack {
-                    if gallery.more {
-                        if gallery.loading { ProgressView().controlSize(.small) }
-                        else { Button("Load more") { gallery.loadMore() }.buttonStyle(.pill) }
-                        Color.clear.frame(height: 1).id(gallery.items.count).onAppear { gallery.loadMore() }
-                    }
+        VStack(spacing: 0) {
+            if !gallery.message.isEmpty && !gallery.items.isEmpty { Note(text: gallery.message).padding(.horizontal, 20).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading) }
+            if !connected && gallery.items.isEmpty { ContentUnavailableView("Phone Not Connected", systemImage: "wifi.slash", description: Text("Put your phone on the same Wi-Fi. Wasla reconnects on its own.")) }
+            else if gallery.items.isEmpty {
+                if gallery.loading { ProgressView("Loading photos…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else { ContentUnavailableView("No Photos", systemImage: "photo", description: Text(gallery.message.isEmpty ? "Photos you take on the phone appear here." : gallery.message)) }
+            } else { grid }
+        }
+        .navigationSubtitle(subtitle)
+        .toolbar {
+            ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { gallery.refresh() }.help("Refresh").disabled(!connected) }
+            ToolbarItem { Picker("Download as", selection: $gallery.downloadSize) { ForEach(PhotoSize.allCases, id: \.rawValue) { Text($0.title).tag($0) } }.help("Size of downloaded photos") }
+            ToolbarItem(placement: .primaryAction) { Button("Download", systemImage: "square.and.arrow.down") { gallery.download() }.help("Download the selected photos").disabled(!connected || gallery.selection.isEmpty) }
+        }
+        .onAppear { if connected { gallery.refresh() } }
+    }
+    private var grid: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(days, id: \.items.first?.id) { day in
+                    Text(day.title).font(.title3.bold()).accessibilityAddTraits(.isHeader).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 2)], spacing: 2) {
+                        ForEach(day.items) { cell($0) }
+                    }.padding(.horizontal, 2)
                 }
             }
-        }.onAppear { if connected { gallery.refresh() } }
+            // Lazy, so it appears only once the end is scrolled to.
+            LazyVStack {
+                if gallery.more {
+                    if gallery.loading { ProgressView().controlSize(.small) }
+                    else { Button("Load More") { gallery.loadMore() } }
+                    Color.clear.frame(height: 1).id(gallery.items.count).onAppear { gallery.loadMore() }
+                }
+            }.padding(8)
+        }
     }
     private func cell(_ item: PhotoItem) -> some View {
         let selected = gallery.selection.contains(item.id)
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return Button { if selected { gallery.selection.remove(item.id) } else { gallery.selection.insert(item.id) } } label: {
-            Color.clear.frame(height: 130)
+            Color.clear.aspectRatio(1, contentMode: .fit)
                 .overlay {
                     ZStack {
-                        Rectangle().fill(Theme.track)
+                        Rectangle().fill(.quaternary)
                         if let image = gallery.thumbnails[item.id] { Image(nsImage: image).resizable().scaledToFill() }
-                        else { Image(systemName: "photo").foregroundStyle(Theme.mute) }
+                        else { Image(systemName: "photo").foregroundStyle(.secondary) }
                     }
                 }
-                .clipShape(shape).contentShape(shape)
-                .overlay(shape.strokeBorder(Color.accentColor, lineWidth: selected ? 3 : 0))
-                .overlay(alignment: .topTrailing) { if selected { Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(.white, Color.accentColor).padding(6) } }
+                .clipped().contentShape(Rectangle())
+                .overlay(Rectangle().strokeBorder(Color.accentColor, lineWidth: selected ? 3 : 0))
+                .overlay(alignment: .bottomTrailing) { if selected { Image(systemName: "checkmark.circle.fill").font(.system(size: 19)).foregroundStyle(.white, Color.accentColor).padding(6) } }
         }
         .buttonStyle(.plain).help(item.path)
         .onAppear { gallery.appeared(item.id) }

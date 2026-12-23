@@ -52,18 +52,3 @@ import WaslaCore
     }
 }
 
-struct DiskStatus: View {
-    let disk: PhoneDisk
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Note(text: "Deleted or replaced files move to “Wasla Trash” on the phone.", symbol: "trash")
-            if disk.mounted != nil || disk.busy {
-                HStack {
-                    if disk.mounted != nil { Button("Eject", systemImage: "eject.fill") { disk.eject() }.buttonStyle(.pill) }
-                    if disk.busy { ProgressView().controlSize(.small) }
-                }
-            }
-            if !disk.message.isEmpty { Note(text: disk.message) }
-        }
-    }
-}

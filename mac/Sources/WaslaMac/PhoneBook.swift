@@ -92,45 +92,73 @@ struct CallsView: View {
     let connected: Bool
     let message: (String) -> Void
     @State private var missedOnly = false
+    @State private var hovered: Int64?
     private func detail(_ call: CallEntry) -> String {
         var parts = [["incoming": "Incoming", "outgoing": "Outgoing", "missed": "Missed", "rejected": "Rejected", "blocked": "Blocked"][call.type] ?? "Call"]
-        parts.append(Date(timeIntervalSince1970: Double(call.time) / 1000).formatted(date: .abbreviated, time: .shortened))
         if call.duration > 0 { parts.append(Duration.seconds(call.duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))) }
         if !call.name.isEmpty { parts.append(call.number) }
         return parts.joined(separator: " · ")
     }
+    private func when(_ call: CallEntry) -> String {
+        let date = Date(timeIntervalSince1970: Double(call.time) / 1000)
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(date) { return time }
+        return Calendar.current.isDateInYesterday(date) ? "Yesterday" : date.formatted(date: .abbreviated, time: .omitted)
+    }
+    private var shown: [CallEntry] { book.calls.filter { !missedOnly || $0.missed } }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            PageHeader(symbol: "phone", title: "Calls", subtitle: "Call history from your phone") {
-                if book.loading { ProgressView().controlSize(.small) }
-                Toggle("Missed only", isOn: $missedOnly).toggleStyle(.checkbox)
-                Button("Refresh", systemImage: "arrow.clockwise") { book.loadCalls() }.buttonStyle(.pill).disabled(!connected)
+        Group {
+            if book.calls.isEmpty {
+                if !connected { ContentUnavailableView("Phone Not Connected", systemImage: "wifi.slash", description: Text("Put your phone on the same Wi-Fi. Wasla reconnects on its own.")) }
+                else if book.loading { ProgressView("Loading calls…") }
+                else { ContentUnavailableView("No Calls", systemImage: "phone", description: Text(book.note.isEmpty ? "The phone’s call history appears here." : book.note)) }
+            } else {
+                Form {
+                    if !book.note.isEmpty { Section { Note(text: book.note) } }
+                    Section {
+                        ForEach(shown) { row($0) }
+                        if book.moreCalls { Button("Older Calls") { book.loadCalls(older: true) }.disabled(!connected) }
+                    } footer: { Footnote("Point at a call to see Call and Message. A call starts on the phone after you confirm it.") }
+                }.pageForm()
             }
-            if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }
-            if !book.note.isEmpty { Note(text: book.note) }
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(book.calls.filter { !missedOnly || $0.missed }) { call in
-                        HStack(spacing: 12) {
-                            IconTile(symbol: call.type == "outgoing" ? "phone.arrow.up.right" : call.missed ? "phone.arrow.down.left.fill" : "phone.arrow.down.left",
-                                     fill: AnyShapeStyle(call.missed ? Theme.gradient(0xb3261e, 0xd9534a) : Theme.gradient(0x08704a, 0x178a4c)), size: 32)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(call.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(call.missed ? Theme.danger : Theme.ink).lineLimit(1)
-                                Text(detail(call)).font(.system(size: 12)).foregroundStyle(Theme.mute).lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                            if Dial.number(call.number) != nil {
-                                Button("Call", systemImage: "phone") { book.asking = (call.title, call.number) }.buttonStyle(.pill).disabled(!connected)
-                                Button("Message", systemImage: "message") { message(call.number) }.buttonStyle(.pill)
-                            }
-                        }.card(padding: 10, radius: 14)
-                    }
-                    if book.moreCalls { Button("Older calls") { book.loadCalls(older: true) }.buttonStyle(.pill).disabled(!connected).padding(6) }
-                }.padding(2)
-            }
+        }
+        .toolbar {
+            if book.loading && !book.calls.isEmpty { ToolbarItem { ProgressView().controlSize(.small) } }
+            ToolbarItem { Picker("Show", selection: $missedOnly) { Text("All").tag(false); Text("Missed").tag(true) }.pickerStyle(.segmented) }
+            ToolbarItem(placement: .primaryAction) { Button("Refresh", systemImage: "arrow.clockwise") { book.loadCalls() }.help("Refresh").disabled(!connected) }
         }
         .onAppear { if connected { book.loadCalls() } }
         .modifier(DialDialog(book: book))
+    }
+    private func row(_ call: CallEntry) -> some View {
+        let dialable = Dial.number(call.number) != nil
+        return HStack(spacing: 10) {
+            Avatar(name: call.title)
+            VStack(alignment: .leading, spacing: 2) {
+                BidiText(call.title).font(.headline).foregroundStyle(call.missed ? Color.red : Color.primary).lineLimit(1)
+                Text(detail(call)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if dialable && hovered == call.id {
+                Button("Call", systemImage: "phone") { book.asking = (call.title, call.number) }.disabled(!connected)
+                Button("Message", systemImage: "message") { message(call.number) }
+            }
+            Text(when(call)).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .frame(minHeight: 34).contentShape(Rectangle())
+        .onHover { inside in if inside { hovered = call.id } else if hovered == call.id { hovered = nil } }
+        .contextMenu {
+            if dialable {
+                Button("Call") { book.asking = (call.title, call.number) }.disabled(!connected)
+                Button("Message") { message(call.number) }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            if dialable {
+                Button("Call") { book.asking = (call.title, call.number) }
+                Button("Message") { message(call.number) }
+            }
+        }
     }
 }
 
@@ -138,44 +166,55 @@ struct ContactsView: View {
     @Bindable var book: PhoneBook
     let connected: Bool
     let message: (String) -> Void
+    @State private var chosen: Int64?
+    private var contact: Contact? { book.contacts.first { $0.id == chosen } ?? book.contacts.first }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            PageHeader(symbol: "person.crop.circle", title: "Contacts", subtitle: "Search your phone's contacts") {
-                if book.loading { ProgressView().controlSize(.small) }
-            }
-            SearchField(prompt: "Name or number", text: $book.query)
-            if !connected { Note(text: "Phone is not connected.", symbol: "wifi.slash") }
-            if !book.note.isEmpty { Note(text: book.note) }
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(book.contacts) { contact in
-                        HStack(alignment: .top, spacing: 12) {
-                            Text(String(contact.name.prefix(1)).uppercased()).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                                .frame(width: 36, height: 36).background(Theme.tint(contact.name), in: Circle()).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(contact.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
-                                ForEach(contact.numbers, id: \.number) { number in
-                                    HStack(spacing: 8) {
-                                        Text(number.number).font(.system(size: 12.5)).textSelection(.enabled)
-                                        Text(number.label).font(.system(size: 11.5)).foregroundStyle(Theme.mute)
-                                        Spacer(minLength: 0)
-                                        Button("Call", systemImage: "phone") { book.asking = (contact.name, number.number) }.buttonStyle(.pill).disabled(!connected)
-                                        Button("Message", systemImage: "message") { message(number.number) }.buttonStyle(.pill)
-                                    }
-                                }
-                            }
-                        }.card(padding: 12, radius: 14)
-                    }
-                    if book.moreContacts { Note(text: "More contacts match. Type more of the name.") }
-                    if book.contacts.isEmpty && !book.loading && connected && book.note.isEmpty { Note(text: "No contacts found.") }
-                }.padding(2)
+        VStack(spacing: 0) {
+            if !book.note.isEmpty { Note(text: book.note).padding(.horizontal, 20).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading) }
+            if !connected && book.contacts.isEmpty { ContentUnavailableView("Phone Not Connected", systemImage: "wifi.slash", description: Text("Put your phone on the same Wi-Fi. Wasla reconnects on its own.")) }
+            else if book.contacts.isEmpty {
+                if book.loading { ProgressView("Searching…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else { ContentUnavailableView("No Contacts Found", systemImage: "person.crop.circle", description: Text("Search by name or number.")) }
+            } else {
+                HStack(spacing: 0) {
+                    List(selection: Binding(get: { contact?.id }, set: { chosen = $0 })) {
+                        ForEach(book.contacts) { contact in
+                            HStack(spacing: 8) { Avatar(name: contact.name, size: 26); BidiText(contact.name).lineLimit(1) }.tag(contact.id)
+                        }
+                        if book.moreContacts { Text("More contacts match. Type more of the name.").font(.subheadline).foregroundStyle(.secondary) }
+                    }.listStyle(.inset).frame(width: 280)
+                    Divider()
+                    if let contact { card(contact) }
+                }
             }
         }
+        .searchable(text: $book.query, prompt: "Name or number")
+        .toolbar { if book.loading { ToolbarItem { ProgressView().controlSize(.small) } } }
         // A short pause in typing before asking the phone.
         .task(id: "\(book.query)\(connected)") {
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled && connected { book.search() }
         }
         .modifier(DialDialog(book: book))
+    }
+    private func card(_ contact: Contact) -> some View {
+        VStack(spacing: 10) {
+            Avatar(name: contact.name, size: 76)
+            BidiText(contact.name).font(.title2.bold()).lineLimit(3).textSelection(.enabled).padding(.horizontal, 20)
+            Form {
+                Section {
+                    ForEach(contact.numbers, id: \.number) { number in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(number.number).textSelection(.enabled).monospacedDigit()
+                                if !number.label.isEmpty { BidiText(number.label).font(.subheadline).foregroundStyle(.secondary) }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Call", systemImage: "phone") { book.asking = (contact.name, number.number) }.disabled(!connected)
+                            Button("Message", systemImage: "message") { message(number.number) }
+                        }
+                    }
+                }
+            }.formStyle(.grouped).frame(maxWidth: 500)
+        }.padding(.top, 28).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }

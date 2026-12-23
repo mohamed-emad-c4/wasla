@@ -58,10 +58,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Transfers'));
     await tester.pumpAndSettle();
-    expect(find.text('Waiting for Mac'), findsOneWidget);
-    expect(find.text('Failed: Not enough space'), findsOneWidget);
-    expect(find.text('From Mac'), findsNWidgets(2));
-    expect(find.text('1.0 KB / 1.0 KB'), findsOneWidget);
+    expect(find.textContaining('Waiting for Mac'), findsOneWidget);
+    expect(find.textContaining('Failed: Not enough space'), findsOneWidget);
+    expect(find.textContaining('From Mac'), findsNWidgets(2));
+    expect(find.textContaining('From Mac · 1.0 KB · Completed'), findsOneWidget);
     await tester.ensureVisible(find.text('Cancel'));
     await tester.tap(find.text('Cancel'));
     expect(bridge.cancelled, '1');
@@ -75,7 +75,7 @@ void main() {
   testWidgets('unpaired shows QR instructions only', (tester) async {
     await tester.pumpWidget(WaslaApp(bridge: FakeBridge(const ConnectionState())));
     await tester.pumpAndSettle();
-    expect(find.text('Scan QR'), findsOneWidget);
+    expect(find.text('Scan QR Code'), findsOneWidget);
     expect(find.textContaining('same Wi-Fi'), findsOneWidget);
     expect(find.text('Unpair'), findsNothing);
   });
@@ -83,38 +83,37 @@ void main() {
     final bridge = FakeBridge(const ConnectionState(paired: true, name: 'My Mac', status: 'Connected'));
     await tester.pumpWidget(WaslaApp(bridge: bridge));
     await tester.pumpAndSettle();
-    expect(find.text('My Mac'), findsOneWidget);
-    expect(find.text('Connected'), findsOneWidget);
+    expect(find.text('Connected to My Mac'), findsOneWidget);
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Unpair'), findsOneWidget);
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Allow background connection'));
-    await tester.tap(find.text('Allow background connection'));
+    await tester.ensureVisible(find.text('Allow'));
+    await tester.tap(find.text('Allow'));
     expect(bridge.batteryRequested, isTrue);
   });
   testWidgets('battery setup disappears after exemption', (tester) async {
     await tester.pumpWidget(WaslaApp(bridge: FakeBridge(const ConnectionState(paired: true, name: 'Mac', batteryExempt: true))));
     await tester.pumpAndSettle();
-    expect(find.text('Keep Wasla connected'), findsNothing);
+    expect(find.text('Stay connected'), findsNothing);
   });
   testWidgets('file access card and switch follow status', (tester) async {
     final files = FakeFiles();
     await tester.pumpWidget(WaslaApp(bridge: FakeBridge(const ConnectionState(paired: true, batteryExempt: true)), files: files));
     await tester.pumpAndSettle();
-    expect(find.text('Let your Mac browse files'), findsOneWidget);
-    await tester.tap(find.text('Allow access'));
+    expect(find.text('Files on your Mac'), findsOneWidget);
+    await tester.tap(find.text('Allow'));
     expect(files.opened, isTrue);
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('File browsing'), findsOneWidget);
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(files.value.enabled, isFalse);
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
-    expect(find.text('Let your Mac browse files'), findsNothing);
+    expect(find.text('Files on your Mac'), findsNothing);
   });
 
 }

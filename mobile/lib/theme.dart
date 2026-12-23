@@ -1,308 +1,172 @@
-/// The look of Wasla on the phone (design/ui-v2): soft colour blobs under frosted cards.
-/// Nothing here blurs live except the bottom bar, to stay light on a modest phone.
+/// The look of Wasla on the phone (design/ui-v3): Material 3, grouped the way One UI groups.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-@immutable
-class Palette extends ThemeExtension<Palette> {
-  const Palette({
-    required this.background, required this.ink, required this.mute, required this.card, required this.chip,
-    required this.edge, required this.track, required this.accent, required this.ok, required this.danger,
-    required this.glass, required this.blobA, required this.blobB, required this.blobC,
-  });
-  final Color background, ink, mute, card, chip, edge, track, accent, ok, danger, glass, blobA, blobB, blobC;
-
-  static const light = Palette(
-    background: Color(0xFFEAF2F7), ink: Color(0xFF0D2433), mute: Color(0xFF45606F), card: Color(0xB3FFFFFF),
-    chip: Color(0xD9FFFFFF), edge: Color(0xE6FFFFFF), track: Color(0x1F0D3C5A), accent: Color(0xFF00589F),
-    ok: Color(0xFF08704A), danger: Color(0xFFB3261E), glass: Color(0x99FFFFFF),
-    blobA: Color(0x52009696), blobB: Color(0x470082FF), blobC: Color(0x2E786EE6),
-  );
-  static const dark = Palette(
-    background: Color(0xFF08161E), ink: Color(0xFFEEF6FA), mute: Color(0xFF9FB6C4), card: Color(0xAD1C3746),
-    chip: Color(0x17FFFFFF), edge: Color(0x1FFFFFFF), track: Color(0x24FFFFFF), accent: Color(0xFF7CC0FF),
-    ok: Color(0xFF5FD9A3), danger: Color(0xFFFF9A8F), glass: Color(0x99142C3A),
-    blobA: Color(0x73007882), blobB: Color(0x66006EE6), blobC: Color(0x385A50BE),
-  );
-
-  static Palette of(BuildContext context) => Theme.of(context).extension<Palette>() ?? light;
-
-  @override
-  Palette copyWith() => this;
-  @override
-  Palette lerp(Palette? other, double t) => t < 0.5 || other == null ? this : other;
-}
-
-const brandStart = Color(0xFF005764);
-const brandEnd = Color(0xFF0082FF);
-/// A little darker at the bright end, so white text on it stays readable.
-const brandFill = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [brandStart, Color(0xFF006FD9)]);
-const brandGradient = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [brandStart, brandEnd]);
-
 ThemeData waslaTheme(Brightness brightness) {
-  final p = brightness == Brightness.dark ? Palette.dark : Palette.light;
-  final scheme = ColorScheme.fromSeed(seedColor: brandStart, brightness: brightness).copyWith(
-    primary: brightness == Brightness.dark ? p.accent : brandStart,
-    secondary: brandEnd,
-    surface: p.background,
-    onSurface: p.ink,
-    onSurfaceVariant: p.mute,
-    error: p.danger,
+  final dark = brightness == Brightness.dark;
+  Color pick(int light, int night) => Color(dark ? night : light);
+  final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF0B57D0), brightness: brightness).copyWith(
+    primary: pick(0xFF0B57D0, 0xFFA8C7FA),
+    onPrimary: pick(0xFFFFFFFF, 0xFF062E6F),
+    secondaryContainer: pick(0xFFD3E3FD, 0xFF0842A0),
+    onSecondaryContainer: pick(0xFF041E49, 0xFFD3E3FD),
+    surface: pick(0xFFF2F2F4, 0xFF000000),
+    surfaceContainer: pick(0xFFFFFFFF, 0xFF17171A),
+    onSurface: pick(0xFF111216, 0xFFF1F1F4),
+    onSurfaceVariant: pick(0xFF5F6368, 0xFFA9ABB2),
+    outlineVariant: pick(0xFFE4E4E8, 0xFF2C2C31),
+    error: pick(0xFFB3261E, 0xFFF2B8B5),
+    tertiary: pick(0xFF146C2E, 0xFF6DD58C),
   );
-  const stadium = StadiumBorder();
-  const label = TextStyle(fontFamily: 'Roboto', fontSize: 14, fontWeight: FontWeight.w600);
+  const button = TextStyle(fontFamily: 'Roboto', fontSize: 14, fontWeight: FontWeight.w600);
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    extensions: [p],
-    scaffoldBackgroundColor: p.background,
+    scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
-      backgroundColor: Colors.transparent, foregroundColor: p.ink, elevation: 0, scrolledUnderElevation: 0,
-      titleTextStyle: TextStyle(fontFamily: 'Roboto', color: p.ink, fontSize: 22, fontWeight: FontWeight.w700),
-      systemOverlayStyle: _overlay(brightness),
+      backgroundColor: scheme.surface, foregroundColor: scheme.onSurface, elevation: 0, scrolledUnderElevation: 0, centerTitle: false,
+      titleTextStyle: TextStyle(fontFamily: 'Roboto', color: scheme.onSurface, fontSize: 20, fontWeight: FontWeight.w600),
+      systemOverlayStyle: overlayFor(scheme),
     ),
-    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-      minimumSize: const Size(48, 48), shape: stadium, textStyle: label,
-      backgroundColor: brandStart, foregroundColor: Colors.white,
-    )),
-    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
-      minimumSize: const Size(48, 48), shape: stadium, textStyle: label,
-      backgroundColor: p.chip, foregroundColor: p.ink, side: BorderSide(color: p.edge),
-    )),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(
-      minimumSize: const Size(48, 48), shape: stadium, textStyle: label, foregroundColor: p.accent,
-    )),
-    switchTheme: SwitchThemeData(
-      trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? const Color(0xFF0A74D8) : p.track),
-      thumbColor: const WidgetStatePropertyAll(Colors.white),
-      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
-    ),
-    listTileTheme: ListTileThemeData(
-      contentPadding: EdgeInsets.zero, horizontalTitleGap: 13,
-      titleTextStyle: TextStyle(fontFamily: 'Roboto', color: p.ink, fontSize: 15, fontWeight: FontWeight.w700),
-      subtitleTextStyle: TextStyle(fontFamily: 'Roboto', color: p.mute, fontSize: 12.5, height: 1.4),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(48, 40), textStyle: button)),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(minimumSize: const Size(48, 40), padding: const EdgeInsets.symmetric(horizontal: 8), textStyle: button)),
+    navigationBarTheme: NavigationBarThemeData(
+      height: 80, backgroundColor: scheme.surfaceContainer, indicatorColor: scheme.secondaryContainer, surfaceTintColor: Colors.transparent,
     ),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
-    progressIndicatorTheme: ProgressIndicatorThemeData(linearTrackColor: p.track, color: brandEnd),
+    progressIndicatorTheme: ProgressIndicatorThemeData(linearTrackColor: scheme.outlineVariant),
   );
 }
 
-SystemUiOverlayStyle _overlay(Brightness brightness) {
-  final icons = brightness == Brightness.dark ? Brightness.light : Brightness.dark;
+SystemUiOverlayStyle overlayFor(ColorScheme scheme) {
+  final icons = scheme.brightness == Brightness.dark ? Brightness.light : Brightness.dark;
   return SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent, statusBarIconBrightness: icons, statusBarBrightness: brightness,
-    systemNavigationBarColor: Colors.transparent, systemNavigationBarIconBrightness: icons,
+    statusBarColor: Colors.transparent, statusBarIconBrightness: icons, statusBarBrightness: scheme.brightness,
+    systemNavigationBarColor: scheme.surfaceContainer, systemNavigationBarIconBrightness: icons,
   );
 }
 
-/// The background of every screen. Painted once: it does not move with the content.
-class Backdrop extends StatelessWidget {
-  const Backdrop({super.key, required this.child});
-  final Widget child;
+/// A text reads in the direction of its first letter, whatever the interface around it.
+TextDirection directionOf(String text) {
+  for (final rune in text.runes) {
+    // The left-to-right mark, put before a file name.
+    if (rune == 0x200E) return TextDirection.ltr;
+    if ((rune >= 0x0590 && rune <= 0x08FF) || (rune >= 0xFB1D && rune <= 0xFDFF) || (rune >= 0xFE70 && rune <= 0xFEFF)) return TextDirection.rtl;
+    if ((rune >= 0x41 && rune <= 0x5A) || (rune >= 0x61 && rune <= 0x7A) || (rune >= 0xC0 && rune <= 0x58F)) return TextDirection.ltr;
+  }
+  return TextDirection.ltr;
+}
+
+/// A name, a message or a file from outside the app.
+class BidiText extends StatelessWidget {
+  const BidiText(this.text, {super.key, this.style, this.maxLines});
+  final String text;
+  final TextStyle? style;
+  final int? maxLines;
   @override
-  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-    value: _overlay(Theme.of(context).brightness),
-    child: Stack(fit: StackFit.expand, children: [
-      RepaintBoundary(child: CustomPaint(painter: _BlobPainter(Palette.of(context)))),
-      child,
+  Widget build(BuildContext context) => Text(text, style: style, maxLines: maxLines, textDirection: directionOf(text), textAlign: TextAlign.left, overflow: maxLines == null ? null : TextOverflow.ellipsis);
+}
+
+/// The large title at the top of a tab.
+class PageHeader extends StatelessWidget {
+  const PageHeader(this.title, {super.key, this.subtitle});
+  final String title;
+  final Widget? subtitle;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 44, 12, 18),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Semantics(header: true, child: Text(title, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w600, height: 1.15))),
+      if (subtitle != null) Padding(padding: const EdgeInsets.only(top: 4), child: DefaultTextStyle.merge(style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant), child: subtitle!)),
     ]),
   );
 }
 
-class _BlobPainter extends CustomPainter {
-  const _BlobPainter(this.p);
-  final Palette p;
+class SectionLabel extends StatelessWidget {
+  const SectionLabel(this.text, {super.key});
+  final String text;
   @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = p.background);
-    void blob(Color color, Offset center, double radius) {
-      final rect = Rect.fromCircle(center: center, radius: radius);
-      canvas.drawCircle(center, radius, Paint()..shader = RadialGradient(colors: [color, color.withValues(alpha: 0)]).createShader(rect));
-    }
-    blob(p.blobA, Offset.zero, size.width * 0.95);
-    blob(p.blobB, Offset(size.width, size.height * 0.7), size.width * 1.05);
-    blob(p.blobC, Offset(size.width, 0), size.width * 0.75);
-  }
-  @override
-  bool shouldRepaint(_BlobPainter old) => old.p != p;
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+    child: Semantics(header: true, child: Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurfaceVariant))),
+  );
 }
 
-/// A frosted card: translucent with a thin light border.
-class GlassCard extends StatelessWidget {
-  const GlassCard({super.key, required this.child, this.padding = const EdgeInsets.all(18)});
-  final Widget child;
-  final EdgeInsets padding;
+/// A rounded group of rows with lines between them.
+class SectionCard extends StatelessWidget {
+  const SectionCard({super.key, required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Material(
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (index, child) in children.indexed) ...[
+          if (index > 0) Divider(height: 1, thickness: 1, indent: 18, endIndent: 18, color: Theme.of(context).colorScheme.outlineVariant),
+          child,
+        ],
+      ]),
+    ),
+  );
+}
+
+class ListRow extends StatelessWidget {
+  const ListRow({super.key, this.icon, this.leading, required this.title, this.subtitle, this.trailing, this.onTap, this.titleLines, this.subtitleColor});
+  final IconData? icon;
+  final Widget? leading, trailing;
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onTap;
+  final int? titleLines;
+  final Color? subtitleColor;
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Material(
-        color: p.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: p.edge)),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(width: double.infinity, child: Padding(padding: padding, child: child)),
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 60),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          child: Row(children: [
+            if (icon != null) ...[Icon(icon, size: 22, color: scheme.onSurfaceVariant), const SizedBox(width: 16)],
+            if (leading != null) ...[leading!, const SizedBox(width: 16)],
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              BidiText(title, maxLines: titleLines, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+              if (subtitle != null) BidiText(subtitle!, style: TextStyle(fontSize: 13, height: 1.35, color: subtitleColor ?? scheme.onSurfaceVariant)),
+            ])),
+            if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+          ]),
+        ),
       ),
     );
   }
 }
 
-class IconTile extends StatelessWidget {
-  const IconTile(this.icon, {super.key, this.colors = const [brandStart, brandEnd], this.size = 44});
+/// A row with a switch; the whole row toggles it.
+class SwitchRow extends StatelessWidget {
+  const SwitchRow({super.key, required this.icon, required this.title, required this.subtitle, required this.value, this.onChanged});
   final IconData icon;
-  final List<Color> colors;
-  final double size;
+  final String title, subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(child: Container(
-    width: size, height: size,
-    decoration: BoxDecoration(
-      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
-      borderRadius: BorderRadius.circular(size * 0.32),
-    ),
-    child: Icon(icon, color: Colors.white, size: size * 0.52),
+  Widget build(BuildContext context) => MergeSemantics(child: ListRow(
+    icon: icon, title: title, subtitle: subtitle,
+    trailing: Switch(value: value, onChanged: onChanged),
+    onTap: onChanged == null ? null : () => onChanged!(!value),
   ));
 }
 
-/// An icon, a title and a line under it: the top of most cards.
-class CardHeader extends StatelessWidget {
-  const CardHeader({super.key, required this.icon, required this.title, this.subtitle, this.colors = const [brandStart, brandEnd], this.trailing});
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final List<Color> colors;
-  final Widget? trailing;
+/// The small "Allow" at the end of a setup row.
+class AllowButton extends StatelessWidget {
+  const AllowButton({super.key, required this.onPressed});
+  final VoidCallback onPressed;
   @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    return Row(children: [
-      IconTile(icon, colors: colors),
-      const SizedBox(width: 13),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.ink)),
-        if (subtitle != null) Text(subtitle!, style: TextStyle(fontSize: 12.5, height: 1.4, color: p.mute)),
-      ])),
-      ?trailing,
-    ]);
-  }
-}
-
-class PageTitle extends StatelessWidget {
-  const PageTitle({super.key, required this.title, required this.subtitle});
-  final String title, subtitle;
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 14, 4, 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(subtitle, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.mute)),
-        Semantics(header: true, child: Text(title, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -0.8, color: p.ink))),
-      ]),
-    );
-  }
-}
-
-/// The main action of a screen or card: the brand gradient.
-class PrimaryButton extends StatelessWidget {
-  const PrimaryButton({super.key, required this.onPressed, required this.label, this.icon});
-  final VoidCallback? onPressed;
-  final String label;
-  final IconData? icon;
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const ShapeDecoration(gradient: brandFill, shape: StadiumBorder()),
-    child: FilledButton(
-      style: FilledButton.styleFrom(backgroundColor: Colors.transparent, shadowColor: Colors.transparent),
-      onPressed: onPressed,
-      child: _ButtonLabel(icon: icon, label: label),
-    ),
-  );
-}
-
-/// The quieter action: a light chip.
-class ChipButton extends StatelessWidget {
-  const ChipButton({super.key, required this.onPressed, required this.label, this.icon, this.color});
-  final VoidCallback? onPressed;
-  final String label;
-  final IconData? icon;
-  final Color? color;
-  @override
-  Widget build(BuildContext context) => OutlinedButton(
-    style: color == null ? null : OutlinedButton.styleFrom(foregroundColor: color),
-    onPressed: onPressed,
-    child: _ButtonLabel(icon: icon, label: label),
-  );
-}
-
-class _ButtonLabel extends StatelessWidget {
-  const _ButtonLabel({this.icon, required this.label});
-  final IconData? icon;
-  final String label;
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: [
-      if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 9)],
-      Flexible(child: Text(label, textAlign: TextAlign.center)),
-    ],
-  );
-}
-
-/// A Mac and a phone linked together, drawn in the 360×170 space of the mockup.
-class LinkIllustration extends StatelessWidget {
-  const LinkIllustration({super.key, required this.width, this.linked = true});
-  final double width;
-  final bool linked;
-  @override
-  Widget build(BuildContext context) => Semantics(
-    image: true,
-    label: linked ? 'A Mac and a phone linked together' : 'A Mac and a phone waiting to link',
-    child: CustomPaint(size: Size(width, width * 170 / 360), painter: _LinkPainter(linked)),
-  );
-}
-
-class _LinkPainter extends CustomPainter {
-  const _LinkPainter(this.linked);
-  final bool linked;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 360);
-    Paint fill(Color color) => Paint()..color = color;
-    void box(double x, double y, double w, double h, double r, Paint paint) =>
-        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), Radius.circular(r)), paint);
-    Paint screen(Rect rect) => Paint()..shader = brandGradient.createShader(rect);
-    canvas.drawOval(const Rect.fromLTWH(15, 143, 330, 18), fill(const Color(0x1F0B4A6E)));
-    box(18, 30, 178, 108, 12, fill(const Color(0xFF0D2B3A)));
-    box(25, 37, 164, 94, 6, screen(const Rect.fromLTWH(25, 37, 164, 94)));
-    canvas.drawPath(Path()..moveTo(4, 138)..lineTo(210, 138)..lineTo(200, 148)..lineTo(14, 148)..close(), fill(const Color(0xFFB9CCD8)));
-    box(42, 56, 70, 56, 8, fill(const Color(0x38FFFFFF)));
-    box(120, 56, 52, 24, 8, fill(const Color(0x59FFFFFF)));
-    box(120, 88, 52, 24, 8, fill(const Color(0x2EFFFFFF)));
-    box(272, 18, 70, 132, 16, fill(const Color(0xFF0D2B3A)));
-    box(277, 23, 60, 122, 11, screen(const Rect.fromLTWH(277, 23, 60, 122)));
-    box(285, 42, 44, 30, 7, fill(const Color(0x4DFFFFFF)));
-    box(285, 80, 44, 16, 6, fill(const Color(0x33FFFFFF)));
-    box(285, 102, 44, 16, 6, fill(const Color(0x33FFFFFF)));
-    void dashed(Path path, Color color) {
-      final paint = Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 3..strokeCap = StrokeCap.round;
-      for (final metric in path.computeMetrics()) {
-        for (var at = 0.0; at < metric.length; at += 10) {
-          canvas.drawPath(metric.extractPath(at, at + 2), paint);
-        }
-      }
-    }
-    dashed(Path()..moveTo(200, 76)..cubicTo(222, 58, 246, 58, 266, 76), const Color(0xFF3AA0FF));
-    dashed(Path()..moveTo(266, 100)..cubicTo(244, 118, 220, 118, 200, 100), const Color(0xFF1FB6A6));
-    canvas.drawCircle(const Offset(233, 88), 15, fill(Colors.white));
-    // A tick when the two are linked, a dash while waiting.
-    final mark = Paint()
-      ..color = linked ? const Color(0xFF0A7A52) : const Color(0xFF77661D)
-      ..style = PaintingStyle.stroke..strokeWidth = 3..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(linked ? (Path()..moveTo(226, 88)..lineTo(231, 93)..lineTo(240, 83)) : (Path()..moveTo(226, 88)..lineTo(240, 88)), mark);
-  }
-  @override
-  bool shouldRepaint(_LinkPainter old) => old.linked != linked;
+  Widget build(BuildContext context) => FilledButton.tonal(onPressed: onPressed, child: const Text('Allow'));
 }

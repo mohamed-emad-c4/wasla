@@ -29,7 +29,7 @@ void main() {
     expect(find.text('Send now'), findsOneWidget);
     expect(find.text('Calls and contacts on your Mac'), findsOneWidget);
     expect(bridge.calls, isEmpty);
-    await tester.tap(find.text('Cancel message').first);
+    await tester.tap(find.text('Cancel').first);
     await tester.pumpAndSettle();
     expect(bridge.calls.single.$1, 'cancelScheduled');
   });

@@ -138,14 +138,13 @@ final class CameraFeed: @unchecked Sendable {
     }
 }
 
-struct SystemCameraCard: View {
+struct SystemCameraRow: View {
     let camera: SystemCamera
     var body: some View {
         if camera.included {
-            HStack {
-                SettingText(title: "Use in other Mac apps", subtitle: camera.status.isEmpty ? "Adds a camera named “Wasla”. Turn the camera on here first." : camera.status)
-                Button("Add camera") { camera.install() }.buttonStyle(.pill)
-            }.card(padding: 18)
+            Row("“Wasla” camera in other apps", camera.status.isEmpty ? "Zoom, FaceTime and others. Turn the camera on here first." : camera.status) {
+                Button("Add Camera") { camera.install() }
+            }
         }
     }
 }

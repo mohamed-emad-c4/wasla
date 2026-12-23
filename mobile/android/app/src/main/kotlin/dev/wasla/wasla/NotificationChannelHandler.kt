@@ -10,6 +10,8 @@ import io.flutter.plugin.common.MethodChannel
 /** Flutter side of the phone notification settings. */
 fun registerNotificationChannel(activity: Activity, messenger: BinaryMessenger) {
     val apps = NotificationApps(activity)
+    // Turning one app off reads the list again; the icons do not change meanwhile.
+    val icons = mutableMapOf<String, String?>()
     MethodChannel(messenger, "dev.wasla/notifications").setMethodCallHandler { call, result ->
         try {
             when (call.method) {
@@ -26,7 +28,10 @@ fun registerNotificationChannel(activity: Activity, messenger: BinaryMessenger) 
                     }
                     result.success(null)
                 }
-                "apps" -> result.success(apps.list())
+                "apps" -> result.success(apps.list().map { app ->
+                    val pkg = app["pkg"] as String
+                    app + ("icon" to icons.getOrPut(pkg) { AppIconPng.of(activity.packageManager, pkg, 96, 64) })
+                })
                 "setApp" -> {
                     apps.setEnabled(call.argument<String>("pkg")!!, call.argument<Boolean>("enabled")!!)
                     NotificationService.instance?.replay()

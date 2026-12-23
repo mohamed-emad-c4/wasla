@@ -17,22 +17,22 @@ class FakeNotifications implements NotificationsBridge {
   Future<void> setApp(String pkg, bool value) async { enabled[pkg] = value; }
 }
 
-Widget card(NotificationsBridge bridge) => MaterialApp(home: Scaffold(body: NotificationsCard(bridge: bridge)));
+Widget card(NotificationsBridge bridge) => MaterialApp(home: Scaffold(body: NotificationsRow(bridge: bridge)));
 
 void main() {
   testWidgets('asks for notification access', (tester) async {
     final bridge = FakeNotifications(false);
     await tester.pumpWidget(card(bridge));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Allow notification access'));
+    await tester.tap(find.text('Allow'));
     expect(bridge.opened, isTrue);
-    expect(find.text('Choose apps'), findsNothing);
+    expect(find.text('Choose which apps'), findsNothing);
   });
   testWidgets('turns one app off', (tester) async {
     final bridge = FakeNotifications(true);
     await tester.pumpWidget(card(bridge));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Choose apps'));
+    await tester.tap(find.text('Choose which apps'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();

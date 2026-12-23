@@ -153,16 +153,16 @@ struct EditorSheet: View {
     @State private var confirm = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text((edit.path as NSString).lastPathComponent).font(.system(size: 15, weight: .bold))
-                    Text(editing.status[edit.id] ?? edit.path).font(.system(size: 12)).foregroundStyle(Theme.mute).lineLimit(3)
-                }
-                Spacer()
-                Button("Close") { if editing.unsaved { confirm = true } else { editing.editor = nil } }.buttonStyle(.pill).keyboardShortcut(.cancelAction)
-                Button("Save to phone", systemImage: "square.and.arrow.down") { editing.saveText() }.buttonStyle(.primaryPill).keyboardShortcut("s")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Look.fileName((edit.path as NSString).lastPathComponent)).font(.headline)
+                Text(editing.status[edit.id] ?? edit.path).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
             }
-            PlainEditor(text: $editing.text).clipShape(RoundedRectangle(cornerRadius: 10))
+            PlainEditor(text: $editing.text).border(Color(nsColor: .separatorColor))
+            HStack {
+                Spacer()
+                Button("Close") { if editing.unsaved { confirm = true } else { editing.editor = nil } }.keyboardShortcut(.cancelAction)
+                Button("Save to Phone") { editing.saveText() }.buttonStyle(.borderedProminent).keyboardShortcut("s")
+            }
         }
         .padding(16).frame(minWidth: 640, idealWidth: 760, minHeight: 440, idealHeight: 560)
         .confirmationDialog("Close without saving?", isPresented: $confirm) {
@@ -172,27 +172,28 @@ struct EditorSheet: View {
 }
 
 /// The open edits, above the file list.
-struct EditsCard: View {
+struct EditsBar: View {
     let editing: Editing
     @State private var closing: PhoneEdit?
     var body: some View {
-        if !editing.edits.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                CardTitle("Being edited")
+        if !editing.edits.isEmpty || !editing.note.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
                 ForEach(editing.edits) { edit in
-                    HStack(spacing: 10) {
-                        Image(systemName: "pencil.circle.fill").foregroundStyle(Theme.accent)
+                    HStack(spacing: 8) {
+                        Image(systemName: "pencil").accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text((edit.path as NSString).lastPathComponent).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                            Text(editing.status[edit.id] ?? edit.path).font(.system(size: 11.5)).foregroundStyle(Theme.mute).lineLimit(3)
-                        }
-                        Spacer(minLength: 0)
-                        Button("Open") { editing.show(edit) }.buttonStyle(.pill)
-                        Button("Save now") { Task { await editing.save(edit.id) } }.buttonStyle(.pill)
-                        Button("Done") { Task { if await editing.changedOnMac(edit) { closing = edit } else { editing.close(edit) } } }.buttonStyle(.pill)
+                            Text("\(Look.fileName((edit.path as NSString).lastPathComponent)) is open for editing").lineLimit(1).truncationMode(.middle)
+                            Text(editing.status[edit.id] ?? edit.path).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Show") { editing.show(edit) }
+                        Button("Save Now") { Task { await editing.save(edit.id) } }
+                        Button("Done") { Task { if await editing.changedOnMac(edit) { closing = edit } else { editing.close(edit) } } }
                     }
                 }
-            }.card(padding: 12)
+                if !editing.note.isEmpty { Note(text: editing.note) }
+            }
+            .padding(10).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 12).padding(.vertical, 8)
             .confirmationDialog("This file has changes that are not on the phone.", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } })) {
                 Button("Move my copy to the Trash", role: .destructive) { if let edit = closing { editing.close(edit) }; closing = nil }
             }

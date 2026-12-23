@@ -50,45 +50,37 @@ enum LiveNotification {
 }
 
 /// On the Camera and Microphone pages: the time to stay on, the time left, and the question when it ends.
-struct LiveLimitCard: View {
+struct LiveLimitRows: View {
     let mirror: PhoneMirror
     let live: Live
-    @State private var length = LiveLength.minute
     @State private var clock = Date().addingTimeInterval(3600)
     private var timer: LiveTimer? { mirror.timers[live] }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let timer {
-                let left = LiveTimer.text(timer.left(mirror.now))
-                if timer.asking {
-                    Note(text: "Time is up. The \(live.name) turns off in \(left).", symbol: "timer", color: Theme.danger)
-                } else {
-                    SettingText(title: "Turns off in \(left)", subtitle: "At \(timer.end.formatted(date: .omitted, time: .shortened))")
-                }
-            } else {
-                SettingText(title: "Stays on for", subtitle: "Then Wasla asks, and turns it off if you do not answer")
-            }
-            HStack(spacing: 10) {
-                if timer == nil {
-                    Picker("Stays on for", selection: Binding(get: { mirror.lengths[live] ?? .minute }, set: { mirror.lengths[live] = $0 })) {
-                        ForEach(LiveLength.choices, id: \.0) { Text($0.1).tag($0.0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 340)
-                } else {
+        if let timer {
+            let left = LiveTimer.text(timer.left(mirror.now))
+            if timer.asking { Note(text: "Time is up. The \(live.name) turns off in \(left).", symbol: "timer", error: true) }
+            Row("Turns off at \(timer.end.formatted(date: .omitted, time: .shortened))", "\(left) left. Wasla asks first.") {
+                Menu("Add Time") {
                     ForEach(LiveLength.choices.filter { $0.0 != .minute && $0.0 != .until }, id: \.0) { choice in
-                        Button(choice.1) { if let end = choice.0.end(from: Date(), clock: clock) { mirror.keep(live, until: end) } }.buttonStyle(.pill)
+                        Button(choice.1) { if let end = choice.0.end(from: Date(), clock: clock) { mirror.keep(live, until: end) } }
                     }
-                }
-                if timer != nil || mirror.lengths[live] == .until {
-                    DatePicker("Until", selection: timer == nil ? Binding(get: { mirror.clocks[live] ?? clock }, set: { mirror.clocks[live] = $0 }) : $clock, displayedComponents: .hourAndMinute).fixedSize()
-                    if timer != nil {
-                        Button("Set") { if let end = LiveLength.until.end(from: Date(), clock: clock) { mirror.keep(live, until: end) } }
-                            .buttonStyle(.pill).disabled(LiveLength.until.end(from: mirror.now, clock: clock) == nil)
-                    }
+                }.fixedSize()
+            }
+            HStack {
+                DatePicker("Or keep it on until", selection: $clock, displayedComponents: .hourAndMinute)
+                Button("Set") { if let end = LiveLength.until.end(from: Date(), clock: clock) { mirror.keep(live, until: end) } }
+                    .disabled(LiveLength.until.end(from: mirror.now, clock: clock) == nil)
+            }
+        } else {
+            Picker(selection: Binding(get: { mirror.lengths[live] ?? .minute }, set: { mirror.lengths[live] = $0 })) {
+                ForEach(LiveLength.choices, id: \.0) { Text($0.1).tag($0.0) }
+            } label: { Text("Turn off after"); Text("Wasla asks first, then turns it off if you do not answer.") }
+            if mirror.lengths[live] == .until {
+                DatePicker("Until", selection: Binding(get: { mirror.clocks[live] ?? clock }, set: { mirror.clocks[live] = $0 }), displayedComponents: .hourAndMinute)
+                if LiveLength.until.end(from: Date(), clock: mirror.clocks[live] ?? clock) == nil {
+                    Note(text: "Pick a time within the next 12 hours.", symbol: "clock", error: true)
                 }
             }
-            if timer == nil, mirror.lengths[live] == .until, LiveLength.until.end(from: Date(), clock: mirror.clocks[live] ?? clock) == nil {
-                Note(text: "Pick a time within the next 12 hours.", symbol: "clock", color: Theme.danger)
-            }
-        }.card(padding: 18)
+        }
     }
 }

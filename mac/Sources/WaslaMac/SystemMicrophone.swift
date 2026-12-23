@@ -109,16 +109,15 @@ final class MicrophoneFeed: @unchecked Sendable {
     }
 }
 
-struct SystemMicrophoneCard: View {
+struct SystemMicrophoneRow: View {
     @State private var installed = SystemMicrophone.installed
     @State private var problem: String?
     var body: some View {
-        HStack {
-            SettingText(title: "Microphone for other Mac apps", subtitle: problem ?? (installed ? "Pick “Wasla” as the microphone. Turn the microphone on here first." : "Adds a microphone named “Wasla”. Asks for this Mac's password."))
-            Button(installed ? "Remove microphone" : "Add microphone") {
+        Row("“Wasla” microphone", problem ?? (installed ? "Pick it in Zoom or FaceTime. Removing it asks for this Mac’s password." : "Adds it for other apps. Asks for this Mac’s password.")) {
+            Button(installed ? "Remove…" : "Add…") {
                 problem = SystemMicrophone.set(installed: !installed)
                 installed = SystemMicrophone.installed
-            }.buttonStyle(.pill)
-        }.card(padding: 18)
+            }
+        }
     }
 }
