@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Darwin
 import CoreMedia
 
@@ -168,7 +169,11 @@ public final class ScrcpySession: @unchecked Sendable {
         end()
     }
     private func readAudio(_ socket: Socket) {
-        guard let codec = socket.read(4), codec.reduce(0, { $0 << 8 | UInt32($1) }) == Scrcpy.rawAudio else { return }
+        let log = Logger(subsystem: "dev.wasla.mac", category: "audio")
+        guard let codec = socket.read(4) else { log.notice("the phone closed the sound stream"); return }
+        let id = codec.reduce(0, { $0 << 8 | UInt32($1) })
+        guard id == Scrcpy.rawAudio else { log.notice("the phone sends no sound, code \(id, privacy: .public)"); return }
+        log.notice("sound stream started")
         while let bytes = socket.read(12), case let .packet(config, _, length)? = Scrcpy.header(bytes), let payload = socket.read(length) {
             if !config { onAudio?(payload) }
         }
