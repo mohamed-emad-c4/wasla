@@ -88,6 +88,10 @@
 | صور أصغر | ImageIO قبل الإرسال | `ImageDecoder` من شباك "مشاركة" ومن Photos |
 | تعديل ملف | نسخة شغل محلية، ومحرر نص جوه وَصلة أو تطبيق الماك | كتابة في ملف مؤقت، تأكيد SHA-256، مقارنة النسخة الأصلية، وبعدين استبدال |
 
+## الواجهة (نسخة 3 من التصميم)
+- الماك: `NavigationSplitView` و`Table` و`Form` والـ toolbar من SwiftUI. الشباك الرئيسي `NSWindow` والـ toolbar بيتوصل بيه بـ `sceneBridgingOptions`. Settings شباك `NSTabViewController` لوحده. شريط القوائم `NSMenu`. صفحة Camera بتعرض نفس فريمات شباك الكاميرا.
+- الموبايل: Flutter بـ Material 3. أيقونات قايمة تطبيقات الإشعارات بترجع من `PackageManager` على قناة `dev.wasla/notifications`.
+
 ## القرارات
 
 | القرار | المقترح | البديل | السبب | الحالة |

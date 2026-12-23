@@ -1,0 +1,147 @@
+<title>وَصلة: تصميم النسخة التالتة</title>
+<meta name="claude:search" content="Before and after mockups for the Wasla app on the Mac and the Android phone. Each current screen sits next to a new native design, with light and dark themes and ordinary, worst-case and empty sample data.">
+<link rel="stylesheet" href="mockups.css">
+<style>
+/* One column of screen pairs; quiet report chrome so the mockups carry the page. */
+:root { --bg:#e9e9ec; --fg:#1d1d1f; --mute:#5c5c61; --line:rgba(0,0,0,.12); --card:#fbfbfc; color-scheme:light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#101011; --fg:#f2f2f3; --mute:#a1a1a6; --line:rgba(255,255,255,.14); --card:#1b1b1d; color-scheme:dark; } }
+:root[data-theme="dark"] { --bg:#101011; --fg:#f2f2f3; --mute:#a1a1a6; --line:rgba(255,255,255,.14); --card:#1b1b1d; color-scheme:dark; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.7 -apple-system, "SF Arabic", "Segoe UI", Tahoma, sans-serif; }
+.wrap { max-width:1500px; margin:0 auto; padding-block:28px 120px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font-size:30px; margin:0 0 6px; line-height:1.3; } h2 { font-size:21px; margin:48px 0 4px; } h3 { font-size:16px; margin:36px 0 2px; }
+p { margin:0 0 10px; max-width:70ch; color:var(--mute); } p b, li b { color:var(--fg); }
+ul { max-width:75ch; padding-inline-start:20px; margin:0; color:var(--mute); }
+nav { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:16px; } nav a { color:var(--fg); font-size:13px; }
+.pair { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:18px; align-items:start; margin-top:10px; }
+.pair.phones { grid-template-columns:repeat(auto-fill, minmax(200px,1fr)); }
+.pair.phones figure { max-width:330px; }
+figure { margin:0; min-width:0; } figcaption { font-size:12px; color:var(--mute); margin-bottom:6px; }
+figure > img { width:100%; display:block; border-radius:10px; border:1px solid var(--line); }
+.fit { width:100%; overflow:hidden; cursor:zoom-in; direction:ltr; } .fit > div { transform-origin:0 0; width:max-content; direction:ltr; }
+.fit.menuw { max-width:320px; cursor:default; }
+body.newonly .old { display:none; } body.newonly .pair:not(.phones) { grid-template-columns:minmax(0,1100px); }
+@media (max-width:900px) { .pair:not(.phones) { grid-template-columns:minmax(0,1fr); } }
+.bar-fixed { position:fixed; bottom:0; left:0; right:0; z-index:20; display:flex; justify-content:center; padding:10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); pointer-events:none; }
+.bar-fixed > div { pointer-events:auto; display:flex; flex-wrap:wrap; justify-content:center; gap:8px; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:6px; box-shadow:0 4px 20px rgba(0,0,0,.18); }
+.seg { display:flex; background:var(--line); border-radius:10px; padding:2px; }
+.seg button { border:0; background:none; color:var(--fg); font:600 12px/1 -apple-system, sans-serif; padding:7px 10px; border-radius:8px; cursor:pointer; }
+.seg button[aria-pressed="true"] { background:var(--card); box-shadow:0 1px 3px rgba(0,0,0,.2); }
+dialog { border:0; padding:0; background:transparent; max-width:96vw; max-height:94vh; overflow:auto; } dialog::backdrop { background:rgba(0,0,0,.7); }
+table { border-collapse:collapse; font-size:13px; min-width:520px; } td, th { text-align:start; padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+.scroll { overflow-x:auto; }
+</style>
+
+<div class="wrap" dir="rtl" lang="ar">
+  <h1>وَصلة: تصميم النسخة التالتة</h1>
+  <p>كل شاشة زي ما هي دلوقتي، وجنبها التصميم المقترح. ده تصميم بس، ومفيش سطر في كود التطبيق اتغير. من الشريط اللي تحت تقلّب بين <b>فاتح وغامق</b>، وبين <b>بيانات عادية</b> و<b>أسوأ حالة</b> و<b>فاضي</b>. دوس على أي تصميم جديد يكبر.</p>
+  <h2>ليه الحالي شكله معمول بالـ AI</h2>
+  <ul>
+    <li><b>خلفية متدرجة وبقع ألوان</b> تحت كل حاجة، وكروت زجاج فوقها. أبل بتحط الزجاج على أدوات التنقل بس، مش على المحتوى.</li>
+    <li><b>كل حاجة جوه كارت</b>، وكل عنوان جنبه مربع أيقونة متدرج.</li>
+    <li><b>صف من أربع مربعات ملونة</b> في الرئيسية، كل واحد أيقونة وعنوان وسطر.</li>
+    <li><b>رسمة لابتوب وموبايل</b> واخدة مساحة ومابتقولش حاجة.</li>
+    <li><b>زراير وألوان خاصة بالتطبيق</b> بدل بتوع النظام، فيحس إنه غريب على الماك.</li>
+  </ul>
+  <h2>التغييرات الأساسية</h2>
+  <ul>
+    <li><b>الماك:</b> sidebar مقسوم بعناوين، toolbar واحد فوق، جدول ملفات زي Finder، محادثات زي Messages، صور زي Photos، ونماذج مجمّعة زي System Settings. ألوان النظام بس، ولون مميز واحد (الأزرق، أو اللي إنت مختاره في الماك).</li>
+    <li><b>Settings</b> بقت شباك إعدادات لوحده بيفتح بـ ⌘, زي أي تطبيق ماك، وخرجت من الـ sidebar.</li>
+    <li><b>Home اسمها Overview</b> وبقت قايمة صفوف. مفيش مربعات ولا رسمة.</li>
+    <li><b>قايمة شريط القوائم</b> بقت menu عادية: الكاميرا أو المايك الشغالين فوق، وبعدين الأوامر.</li>
+    <li><b>الموبايل Android أصلي</b> (Material 3 بتقسيمة One UI)، مش شكل آيفون. موبايلك سامسونج، فزرار الرجوع والسويتشات والمشاركة والإشعارات كلها One UI. شكل أبل عليه هيبقى غريب بنفس الطريقة اللي بتشتكي منها. اللي مشترك مع الماك هو الهدوء ونفس الكلمات.</li>
+  </ul>
+  <p>في التطبيق الحقيقي الأيقونات هتبقى SF Symbols والخط SF Pro والزجاج من النظام نفسه. هنا مرسومين بالتقريب. وأيقونات التطبيقات حروف مكان الأيقونات الحقيقية.</p>
+  <nav id="toc"></nav>
+  <div id="screens"></div>
+
+  <h2 id="breakui">تجربة البيانات الصعبة (break-ui)</h2>
+  <p>اختار <b>أسوأ حالة</b> من تحت. البيانات دي أسماء طويلة، ورسايل عربي، وملفات بأسماء متشابهة، و5000 صورة، ونص خطأ طويل.</p>
+  <div class="scroll"><table>
+    <tr><th>المشكلة</th><th>الحل في التصميم</th></tr>
+    <tr><td>رسايل وأسماء عربي بتتقلب جوه واجهة إنجليزي. التطبيق الحالي مافيهوش معالجة لاتجاه النص.</td><td>اتجاه كل نص من أول حرف فيه.</td></tr>
+    <tr><td>ملفين اسمهم الطويل مختلف في آخره بس (v12 وv13)</td><td>القص من النص، وآخر الاسم باين. الاسم كامل لما تقف عليه.</td></tr>
+    <tr><td>مسار فولدر عميق</td><td>أول فولدر وآخر اتنين، والباقي …</td></tr>
+    <tr><td>أكتر من 99 رسالة أو إشعار</td><td>99+</td></tr>
+    <tr><td>رقم من غير اسم، أو مكالمة من رقم مخفي</td><td>الرقم، أو Unknown number، وأيقونة شخص مكان الحرف.</td></tr>
+    <tr><td>عنوان إشعار أو اسم موبايل طويل</td><td>سطرين وبعدين قص.</td></tr>
+    <tr><td>مفيش بطارية معروفة، ومفيش حاجة شغالة</td><td>السطر يختفي، وكل صفحة ليها حالة فاضية بكلام واضح.</td></tr>
+  </table></div>
+  <p style="margin-top:10px">لسه مش متجرب: قارئ الشاشة، وتكبير خط النظام على الموبايل، وشباك أصغر من 1100×740.</p>
+
+  <h2>مستني رأيك في</h2>
+  <ul>
+    <li>Settings في شباك لوحده، ولا تفضل صفحة في الـ sidebar؟ اقتراحي الشباك.</li>
+    <li>الموبايل Android أصلي؟ اقتراحي أيوه.</li>
+    <li>الأيقونات الحقيقية للتطبيقات في قايمة الإشعارات على الموبايل (دلوقتي حروف): دي إضافة صغيرة مع التنفيذ.</li>
+  </ul>
+</div>
+
+<div class="bar-fixed"><div>
+  <span class="seg" data-key="data"><button data-v="demo">Demo data</button><button data-v="worst">Worst case</button><button data-v="empty">Empty</button></span>
+  <span class="seg" data-key="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="seg" data-key="view"><button data-v="both">Before / after</button><button data-v="new">New only</button></span>
+</div></div>
+<dialog id="zoom"></dialog>
+
+<script src="mockups.js"></script>
+<script>
+(() => {
+const mac = [
+  ['overview','Overview (كانت Home)','صفوف بدل الكروت. أهم زرار في الـ toolbar.',[['home','home'],[null,'incoming'],[null,'photoAsk']]],
+  ['files','Phone Files','جدول زي Finder بشريط مسار تحت. الاختصارات بقت قايمة Go. السحب على الجدول نفسه.',[['phone-files','files'],[null,'openEdits'],[null,'editor']]],
+  ['photos','Photos','شبكة متلاصقة بعنوان لكل يوم، زي Photos.',[['photos','photos']]],
+  ['messages','Messages','زي Messages: قايمة ومحادثة. الردود الجاهزة تحت +، والمجدولة أول القايمة.',[['messages','messages'],[null,'scheduled'],[null,'sendLater']]],
+  ['calls','Calls','قايمة واحدة، All / Missed فوق، والزراير تظهر لما تقف على الصف.',[['calls','calls']]],
+  ['contacts','Contacts','قايمة وتفاصيل، زي Contacts.',[['contacts','contacts']]],
+  ['apps','Apps','أيقونة واسم بس. اسم الحزمة اتشال، والدوسة على الأيقونة تفتح.',[['phone-apps','apps'],[null,'wireless']]],
+  ['camera','Camera','الصورة فوق، وتحتها إعدادات في صفوف. الحالتين: مقفولة وشغالة.',[['camera','camera'],['camera-on','cameraOn']]],
+  ['mic','Microphone','نموذج زي صفحة Sound في إعدادات الماك.',[['microphone','mic']]],
+  ['transfers','Transfers','صفوف زي قايمة تنزيلات Safari.',[['transfers','transfers'],[null,'history']]],
+  ['notifications','Notifications','مجموعة لكل إشعار باسم التطبيق، والرد تحته.',[['notifications','notes']]],
+  ['prefs','Settings (شباك لوحده، ⌘,)','تلات تابات: General وPhone وQuick Replies.',[['settings','settings'],[null,'settingsPhone']]],
+  ['menubar','قايمة شريط القوائم','menu عادية.',[['menu','menu']]],
+  ['pair','الربط، وانقطاع الاتصال، وسؤال المؤقت','خطوة واحدة وكود. وسؤال "الوقت خلص" إشعار النظام العادي بقايمة Options.',[['pairing','pairing'],[null,'disconnected'],[null,'timeUp']]],
+];
+const phones = [['p-pair','الربط والمسح',[['pair','pPair'],[null,'pScan']]],['p-home','Home',[['home','pHome'],[null,'pSetup']]],['p-transfers','Transfers',[['transfers','pTransfers']]],['p-settings','Settings',[['settings','pSettings'],['apps','pApps']]]];
+const state = { data:'demo', theme:matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', view:'both' };
+try { Object.assign(state, JSON.parse(localStorage.getItem('wasla-v3') || '{}')); } catch {}
+if (/^#(worst|empty)$/.test(location.hash)) state.data = location.hash.slice(1);
+const root = document.getElementById('screens'), slots = [];
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const old = (kind, name) => { const f = el('figure','old','<figcaption>دلوقتي</figcaption>'); const i = el('img'); i.alt = 'Current ' + name; i.loading = 'lazy'; i.dataset.base = `current/${kind}-${name}-`; if (name === 'menu') i.style.maxWidth = '320px'; f.append(i); return f; };
+const neu = (screen, w) => { const f = el('figure', null, '<figcaption>الجديد</figcaption>'); const fit = el('div', 'fit' + (screen === 'menu' ? ' menuw' : ''), '<div></div>'); f.append(fit); slots.push({ fit, screen, w }); if (screen !== 'menu') fit.onclick = () => zoom(screen); return f; };
+function section(id, title, note) {
+  const h = el('h3', null, title); h.id = id; root.append(h, el('p', null, note));
+  const a = el('a', null, title); a.href = '#' + id; document.getElementById('toc').append(a);
+}
+root.append(el('h2', null, 'الماك'));
+for (const [id, title, note, list] of mac) {
+  section(id, title, note);
+  for (const [was, now] of list) {
+    const pair = el('div','pair');
+    pair.append(was ? old('mac', was) : el('figure','old','<figcaption>دلوقتي: مش متصوّرة</figcaption>'), neu(now, now === 'menu' ? 320 : 1100));
+    root.append(pair);
+  }
+}
+root.append(el('h2', null, 'الموبايل (Galaxy A16)'));
+for (const [id, title, list] of phones) {
+  section(id, title, '');
+  const row = el('div','pair phones');
+  for (const [was, now] of list) { if (was) row.append(old('phone', was)); row.append(neu(now, 384)); }
+  root.append(row);
+}
+function fit() { for (const s of slots) { const inner = s.fit.firstChild, k = Math.min(1, s.fit.clientWidth / s.w); if (!k) continue; inner.style.transform = `scale(${k})`; s.fit.style.height = inner.offsetHeight * k + 'px'; } }
+function paint() {
+  document.documentElement.dataset.theme = state.theme;
+  document.body.classList.toggle('newonly', state.view === 'new');
+  for (const s of slots) s.fit.firstChild.innerHTML = Wasla.render(s.screen, state.data);
+  for (const i of document.querySelectorAll('img[data-base]')) i.src = i.dataset.base + state.theme + '.jpg';
+  for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', state[b.parentNode.dataset.key] === b.dataset.v);
+  requestAnimationFrame(fit);
+}
+function zoom(screen) { const d = document.getElementById('zoom'); d.innerHTML = Wasla.render(screen, state.data); d.showModal(); d.onclick = () => d.close(); }
+document.querySelector('.bar-fixed').onclick = e => { const b = e.target.closest('button'); if (!b) return; state[b.parentNode.dataset.key] = b.dataset.v; try { localStorage.setItem('wasla-v3', JSON.stringify(state)); } catch {} paint(); };
+addEventListener('resize', fit);
+paint();
+})();
+</script>
