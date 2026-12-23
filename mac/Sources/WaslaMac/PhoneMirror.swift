@@ -11,8 +11,68 @@ import WaslaCore
     private(set) var needsPairing = false
     private(set) var open: Set<Kind> = [] { didSet { liveChanged() } }
     private(set) var microphoneOn = false { didSet { liveChanged() } }
-    /// The menu bar marks what is running (camera, microphone), since there may be no window to show it.
+    /// The menu bar marks what is running and for how long, since there may be no window to show it.
     @ObservationIgnored var liveStateChanged: ((Bool, Bool) -> Void)?
+    /// The time is up and an answer is wanted.
+    @ObservationIgnored var timeIsUp: ((Live) -> Void)?
+    private(set) var timers: [Live: LiveTimer] = [:]
+    /// Moves once a second while something is on, for the countdowns.
+    private(set) var now = Date()
+    /// Chosen on the pages before turning on; back to one minute after turning off.
+    var lengths: [Live: LiveLength] = [:]
+    var clocks: [Live: Date] = [:]
+    @ObservationIgnored private var ticking: Task<Void, Never>?
+
+    private func startTimer(_ live: Live, until kept: Date? = nil) {
+        now = Date()
+        let chosen = (lengths[live] ?? .minute).end(from: now, clock: clocks[live] ?? now.addingTimeInterval(3600))
+        timers[live] = LiveTimer(end: kept ?? chosen ?? now.addingTimeInterval(LiveTimer.start))
+        if ticking == nil {
+            ticking = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled, let self else { return }
+                    self.tick()
+                }
+            }
+        }
+        liveChanged()
+    }
+    private func stopTimer(_ live: Live) {
+        guard timers.removeValue(forKey: live) != nil else { return }
+        lengths[live] = nil
+        LiveNotification.remove(live)
+        if timers.isEmpty { ticking?.cancel(); ticking = nil }
+        liveChanged()
+    }
+    func keep(_ live: Live, until end: Date) {
+        guard timers[live] != nil else { return }
+        now = Date(); timers[live] = LiveTimer(end: end)
+        LiveNotification.remove(live); liveChanged()
+    }
+    func turnOff(_ live: Live) {
+        if live == .camera { close(.camera) } else { stopMicrophone() }
+    }
+    private func tick() {
+        now = Date()
+        for live in Live.allCases {
+            guard var timer = timers[live] else { continue }
+            let event = timer.check(now)
+            timers[live] = timer
+            switch event {
+            case .none: break
+            case .ask: LiveNotification.post(live); timeIsUp?(live)
+            case .off: turnOff(live); message = "The phone \(live.name) turned off: its time was up."
+            }
+        }
+        liveChanged()
+    }
+    func timeLeft(_ live: Live) -> String { timers[live].map { " (" + LiveTimer.text($0.left(now)) + " left)" } ?? "" }
+    /// What the menu bar shows next to the icon: the time left of whatever ends first.
+    var menuTitle: String {
+        guard let first = timers.values.min(by: { $0.end < $1.end }) else { return "" }
+        return (first.asking ? " ● off in " : " ● ") + LiveTimer.text(first.left(now))
+    }
     @ObservationIgnored private var awake: NSObjectProtocol?
     private func liveChanged() {
         let camera = open.contains(.camera), on = camera || microphoneOn
@@ -70,7 +130,7 @@ import WaslaCore
         } }
     }
 
-    func show(_ kind: Kind, title: String) {
+    func show(_ kind: Kind, title: String, keeping end: Date? = nil) {
         if let window = windows[kind] { window.bringForward(); return }
         withPhone("Starting…") { [weak self] adb, serial, file in
             guard let self else { return }
@@ -93,12 +153,13 @@ import WaslaCore
             window.closed = { [weak self] in
                 guard let self else { return }
                 self.windows[kind] = nil; self.open.remove(kind)
-                if kind == .camera { self.systemCamera.feed.stop() }
+                if kind == .camera { self.stopTimer(.camera); self.systemCamera.feed.stop() }
                 Task.detached { session.stop() }
             }
             do {
                 try await Task.detached { try session.start() }.value
                 self.windows[kind] = window; self.open.insert(kind); self.message = ""
+                if kind == .camera { self.startTimer(.camera, until: end) }
                 window.bringForward()
             } catch { self.message = error.localizedDescription }
         }
@@ -107,7 +168,8 @@ import WaslaCore
     /// The side of the phone is chosen when the stream starts.
     func restartCamera() {
         guard open.contains(.camera) else { return }
-        close(.camera); show(.camera, title: "Phone camera")
+        let end = timers[.camera]?.end
+        close(.camera); show(.camera, title: "Phone camera", keeping: end)
     }
     func closeAll() { stopMicrophone(); windows.values.forEach { $0.close() } }
 
@@ -126,13 +188,14 @@ import WaslaCore
             self.microphoneSession = session; self.microphoneFeed = feed
             do {
                 try await Task.detached { try session.start() }.value
-                if self.microphoneSession === session { self.microphoneOn = true; self.message = "" }
+                if self.microphoneSession === session { self.microphoneOn = true; self.message = ""; self.startTimer(.microphone) }
             } catch { self.message = error.localizedDescription; self.stopMicrophone() }
         }
     }
     func stopMicrophone() {
         guard let session = microphoneSession else { return }
         microphoneSession = nil; microphoneOn = false
+        stopTimer(.microphone)
         microphoneFeed?.stop(); microphoneFeed = nil
         audio.stop()
         Task.detached { session.stop() }
@@ -437,6 +500,7 @@ struct CameraView: View {
                 .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 260)
                 .background(Theme.gradient(0x0d2b3a, 0x0b5566), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 MirrorStatus(mirror: mirror)
+                LiveLimitCard(mirror: mirror, live: .camera)
                 SystemCameraCard(camera: mirror.systemCamera)
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
@@ -468,6 +532,7 @@ struct MicrophoneView: View {
                 .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 220)
                 .background(Theme.gradient(0x0d2b3a, 0x0b5566), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 MirrorStatus(mirror: mirror)
+                LiveLimitCard(mirror: mirror, live: .microphone)
                 SystemMicrophoneCard()
                 VStack(alignment: .leading, spacing: 16) {
                     SettingToggle(title: "Play the microphone on this Mac", subtitle: "Use headphones", isOn: $mirror.hearMicrophone)

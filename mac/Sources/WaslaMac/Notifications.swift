@@ -5,6 +5,8 @@ import WaslaCore
 /// Shows the phone's notifications as macOS notifications and sends the user's actions back.
 final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, Sendable {
     private let server: Server
+    /// An answer to "time is up" on the camera or the microphone: "15", "30", "60", "off", or "choose" to see the page.
+    @MainActor var liveAnswer: ((Live, String) -> Void)?
 
     init?(server: Server, blocked: @escaping @Sendable (Bool) -> Void) {
         // UNUserNotificationCenter needs an app bundle; `swift run` has none.
@@ -25,7 +27,9 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, Sendab
         let quick = replies.prefix(4).map { UNNotificationAction(identifier: "quick:" + $0, title: "Send “\($0)”", options: []) }
         let reject = UNNotificationAction(identifier: "reject", title: "Reject", options: [.destructive])
         let silence = UNNotificationAction(identifier: "silence", title: "Silence", options: [])
+        let live = LiveNotification.actions
         UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: "live", actions: live, intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "call", actions: [reject, silence], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "phone", actions: [dismiss], intentIdentifiers: [], options: [.customDismissAction]),
             UNNotificationCategory(identifier: "phone.reply", actions: [reply] + quick + [dismiss], intentIdentifiers: [], options: [.customDismissAction]),
@@ -81,6 +85,10 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, Sendab
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let request = response.notification.request
+        if let name = request.content.userInfo["live"] as? String, let live = Live(rawValue: name), response.actionIdentifier != UNNotificationDismissActionIdentifier {
+            let answer = response.actionIdentifier.hasPrefix("live:") ? String(response.actionIdentifier.dropFirst(5)) : "choose"
+            Task { @MainActor in self.liveAnswer?(live, answer) }
+        }
         if request.content.userInfo["phone"] != nil {
             switch response.actionIdentifier {
             case "reply": if let text = (response as? UNTextInputNotificationResponse)?.userText { server.replyNotification(request.identifier, text: text) }

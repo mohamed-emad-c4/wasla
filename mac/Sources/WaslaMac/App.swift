@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UserNotifications
 import CoreImage.CIFilterBuiltins
 import ServiceManagement
 import WaslaCore
@@ -187,10 +188,24 @@ import WaslaCore
             if self.initialStatus, self.model.status != nil { self.initialStatus = false; if self.model.status?.peer != nil { self.showWindow(.home) } }
         }
         model.statusChanged?()
-        model.screen?.liveStateChanged = { [weak button] camera, microphone in
+        model.screen?.timeIsUp = { [weak self] live in self?.showTimeIsUp(live) }
+        model.notifications?.liveAnswer = { [weak self] live, answer in
+            guard let self, let screen = self.model.screen else { return }
+            if let minutes = Double(answer) { screen.keep(live, until: Date().addingTimeInterval(minutes * 60)) }
+            else if answer == "off" { screen.turnOff(live) }
+            else { self.showWindow(live == .camera ? .camera : .microphone) }
+        }
+        model.screen?.liveStateChanged = { [weak button, weak self] camera, microphone in
             button?.imagePosition = .imageLeading
-            button?.title = camera || microphone ? " ●" : ""
+            button?.title = self?.model.screen?.menuTitle ?? ""
             button?.toolTip = camera && microphone ? "The phone camera and microphone are on" : camera ? "The phone camera is on" : microphone ? "The phone microphone is on" : nil
+        }
+    }
+    /// Without a banner to answer, the page with the question comes forward.
+    private func showTimeIsUp(_ live: Live) {
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+            let banner = settings.authorizationStatus == .authorized && settings.alertStyle != .none
+            if !banner { Task { @MainActor in self?.showWindow(live == .camera ? .camera : .microphone) } }
         }
     }
     func applicationWillTerminate(_ notification: Notification) { model.disk?.eject(); model.screen?.closeAll() }
@@ -244,8 +259,8 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 if let screen = model.screen { MenuRow(title: "Show phone screen", symbol: "rectangle.on.rectangle") { screen.show(.screen, title: "Phone screen"); model.openWindow?(.home) }.disabled(!connected) }
                 if let links = model.links { MenuRow(title: "Send browser page to phone", symbol: "link") { links.send() }.disabled(!connected) }
-                if let screen = model.screen, screen.open.contains(.camera) { MenuRow(title: "Turn camera off", symbol: "video.slash") { screen.close(.camera) } }
-                if let screen = model.screen, screen.microphoneOn { MenuRow(title: "Turn microphone off", symbol: "mic.slash") { screen.stopMicrophone() } }
+                if let screen = model.screen, screen.open.contains(.camera) { MenuRow(title: "Turn camera off" + screen.timeLeft(.camera), symbol: "video.slash") { screen.close(.camera) } }
+                if let screen = model.screen, screen.microphoneOn { MenuRow(title: "Turn microphone off" + screen.timeLeft(.microphone), symbol: "mic.slash") { screen.stopMicrophone() } }
                 MenuRow(title: model.ringTitle, symbol: "bell.and.waves.left.and.right") { model.toggleRing() }.disabled(!connected)
                 MenuRow(title: "Browse phone files", symbol: "folder") { model.openWindow?(.files) }
                 MenuRow(title: "Open Wasla", symbol: "house") { model.openWindow?(.home) }
