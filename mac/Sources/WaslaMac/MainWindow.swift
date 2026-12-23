@@ -3,7 +3,7 @@ import AppKit
 import WaslaCore
 
 enum Section: String, CaseIterable, Identifiable {
-    case home = "Home", files = "Phone files", photos = "Photos", messages = "Messages", calls = "Calls", contacts = "Contacts", apps = "Phone apps", camera = "Camera", transfers = "Transfers", notifications = "Notifications", settings = "Settings"
+    case home = "Home", files = "Phone files", photos = "Photos", messages = "Messages", calls = "Calls", contacts = "Contacts", apps = "Phone apps", camera = "Camera", microphone = "Microphone", transfers = "Transfers", notifications = "Notifications", settings = "Settings"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -15,6 +15,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .contacts: "person.crop.circle"
         case .apps: "square.grid.2x2"
         case .camera: "camera"
+        case .microphone: "mic"
         case .transfers: "arrow.left.arrow.right"
         case .notifications: "bell"
         case .settings: "gearshape"
@@ -100,6 +101,8 @@ struct MainWindow: View {
             if let screen = model.screen { AppsView(mirror: screen, connected: connected) }
         case .camera:
             if let screen = model.screen { CameraView(mirror: screen, connected: connected) }
+        case .microphone:
+            if let screen = model.screen { MicrophoneView(mirror: screen, connected: connected) }
         case .transfers: transfersPage
         case .notifications: notificationsPage
         case .settings: settings
@@ -117,7 +120,7 @@ struct MainWindow: View {
                     ActionTile(title: "Phone files", subtitle: "Browse and download", symbol: "folder.fill", from: 0x0a6fd0, to: 0x3aa8ff) { model.section = .files }
                     if let links = model.links { ActionTile(title: "Send a link", subtitle: "Browser page or copied link", symbol: "link", from: 0x00695f, to: 0x0b9a8a) { links.send() }.disabled(!connected) }
                     if let disk = model.disk { ActionTile(title: "Open in Finder", subtitle: "Phone storage as a disk", symbol: "externaldrive.fill", from: 0x4a4fc4, to: 0x7c7ff0) { disk.open() }.disabled(!connected || disk.busy) }
-                    ActionTile(title: "Phone camera", subtitle: "Back or front, with mic", symbol: "camera.fill", from: 0xa2477a, to: 0xd9699f) { model.section = .camera }
+                    ActionTile(title: "Phone camera", subtitle: "Back or front", symbol: "camera.fill", from: 0xa2477a, to: 0xd9699f) { model.section = .camera }
                 }
                 if let links = model.links, !links.message.isEmpty { Note(text: links.message) }
                 if let disk = model.disk { DiskStatus(disk: disk) }

@@ -11,7 +11,9 @@ public enum Scrcpy {
         case screen
         /// An app on a display of its own, so the phone's screen stays as it is.
         case app(package: String)
-        case camera(front: Bool, microphone: Bool)
+        case camera(front: Bool)
+        /// Sound only, in a run of its own, so it works with or without the camera.
+        case microphone
     }
 
     /// Arguments of `adb` that start the server.
@@ -20,15 +22,16 @@ public enum Scrcpy {
         switch source {
         case .screen: options += ["audio=false", "max_size=1920", "stay_awake=true"]
         case .app: options += ["audio=false", "new_display=1080x1920/360", "vd_destroy_content=false"]
-        case let .camera(front, microphone):
-            options += ["video_source=camera", "camera_facing=" + (front ? "front" : "back"), "camera_size=1280x720", "video_bit_rate=2000000", "control=false"]
-            options += microphone ? ["audio_source=mic", "audio_codec=raw"] : ["audio=false"]
+        case let .camera(front):
+            options += ["video_source=camera", "camera_facing=" + (front ? "front" : "back"), "camera_size=1280x720", "video_bit_rate=2000000", "control=false", "audio=false"]
+        case .microphone: options += ["video=false", "audio_source=mic", "audio_codec=raw", "control=false"]
         }
         return ["shell", "CLASSPATH=" + devicePath, "app_process", "/", "com.genymobile.scrcpy.Server", version] + options
     }
 
-    public static func hasAudio(_ source: Source) -> Bool { if case .camera(_, true) = source { true } else { false } }
-    public static func hasControl(_ source: Source) -> Bool { if case .camera = source { false } else { true } }
+    public static func hasVideo(_ source: Source) -> Bool { source != .microphone }
+    public static func hasAudio(_ source: Source) -> Bool { source == .microphone }
+    public static func hasControl(_ source: Source) -> Bool { switch source { case .screen, .app: true; case .camera, .microphone: false } }
 
     public enum Header: Equatable, Sendable {
         case size(width: Int, height: Int)

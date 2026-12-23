@@ -9,15 +9,16 @@ import WaslaCore
     private(set) var busy = false
     private(set) var message = ""
     private(set) var needsPairing = false
-    private(set) var open: Set<Kind> = [] { didSet { cameraStateChanged() } }
-    /// The menu bar marks the camera as running, since its window may be hidden.
-    @ObservationIgnored var cameraChanged: ((Bool) -> Void)?
+    private(set) var open: Set<Kind> = [] { didSet { liveChanged() } }
+    private(set) var microphoneOn = false { didSet { liveChanged() } }
+    /// The menu bar marks what is running (camera, microphone), since there may be no window to show it.
+    @ObservationIgnored var liveStateChanged: ((Bool, Bool) -> Void)?
     @ObservationIgnored private var awake: NSObjectProtocol?
-    private func cameraStateChanged() {
-        let on = open.contains(.camera)
-        cameraChanged?(on)
+    private func liveChanged() {
+        let camera = open.contains(.camera), on = camera || microphoneOn
+        liveStateChanged?(camera, microphoneOn)
         // With no window to see, App Nap would slow the stream the other app is using.
-        if on, awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Phone camera in use") }
+        if on, awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Phone camera or microphone in use") }
         if !on, let token = awake { ProcessInfo.processInfo.endActivity(token); awake = nil }
     }
     private(set) var apps: [Scrcpy.App] = []
@@ -25,13 +26,13 @@ import WaslaCore
     @ObservationIgnored private var iconStore = AppIcons(folder: URL.applicationSupportDirectory.appendingPathComponent("Wasla/app-icons"))
     @ObservationIgnored private var iconBatch = 0
     var frontCamera = false
-    var microphone = true
     var hearMicrophone = false { didSet { audio.muted = !hearMicrophone } }
     private let server: Server
     @ObservationIgnored private var windows: [Kind: PhoneWindow] = [:]
     @ObservationIgnored private let audio = PhonePlayer()
-    /// The same sound, into the Mac's "Wasla" microphone when it is installed.
-    @ObservationIgnored private let microphoneFeed = MicrophoneFeed()
+    @ObservationIgnored private var microphoneSession: ScrcpySession?
+    /// The phone's sound, into the Mac's "Wasla" microphone when it is installed.
+    @ObservationIgnored private var microphoneFeed: MicrophoneFeed?
     let systemCamera = SystemCamera()
     init(server: Server) {
         self.server = server
@@ -75,7 +76,7 @@ import WaslaCore
             guard let self else { return }
             let source: Scrcpy.Source = switch kind {
             case .screen: .screen
-            case .camera: .camera(front: self.frontCamera, microphone: self.microphone)
+            case .camera: .camera(front: self.frontCamera)
             case .app(let package): .app(package: package)
             }
             let session = ScrcpySession(adb: adb, serial: serial, server: file, source: source)
@@ -83,9 +84,6 @@ import WaslaCore
             if kind == .camera {
                 // Other apps keep using the camera after the window is closed.
                 window.hidesOnClose = true
-                let audio = self.audio
-                let feedMicrophone = self.microphoneFeed
-                session.onAudio = { audio.play($0); feedMicrophone.play($0) }
                 // The same frames go to the window and to the Mac's "Wasla" camera.
                 let display = session.onVideo, feed = self.systemCamera.feed
                 session.onVideo = { sample in display?(sample); feed.send(sample) }
@@ -95,7 +93,7 @@ import WaslaCore
             window.closed = { [weak self] in
                 guard let self else { return }
                 self.windows[kind] = nil; self.open.remove(kind)
-                if kind == .camera { self.audio.stop(); self.microphoneFeed.stop(); self.systemCamera.feed.stop() }
+                if kind == .camera { self.systemCamera.feed.stop() }
                 Task.detached { session.stop() }
             }
             do {
@@ -106,12 +104,39 @@ import WaslaCore
         }
     }
     func close(_ kind: Kind) { windows[kind]?.close() }
-    /// The camera and the microphone are chosen when the stream starts.
+    /// The side of the phone is chosen when the stream starts.
     func restartCamera() {
         guard open.contains(.camera) else { return }
         close(.camera); show(.camera, title: "Phone camera")
     }
-    func closeAll() { windows.values.forEach { $0.close() } }
+    func closeAll() { stopMicrophone(); windows.values.forEach { $0.close() } }
+
+    func startMicrophone() {
+        guard microphoneSession == nil else { return }
+        withPhone("Starting…") { [weak self] adb, serial, file in
+            guard let self else { return }
+            let session = ScrcpySession(adb: adb, serial: serial, server: file, source: .microphone)
+            let audio = self.audio, feed = MicrophoneFeed()
+            session.onAudio = { audio.play($0); feed.play($0) }
+            session.onEnd = { [weak self, weak session] reason in Task { @MainActor in
+                guard let self, let session, self.microphoneSession === session else { return }
+                self.message = reason; self.stopMicrophone()
+            } }
+            // Set before starting: a stream that ends at once still finds itself here.
+            self.microphoneSession = session; self.microphoneFeed = feed
+            do {
+                try await Task.detached { try session.start() }.value
+                if self.microphoneSession === session { self.microphoneOn = true; self.message = "" }
+            } catch { self.message = error.localizedDescription; self.stopMicrophone() }
+        }
+    }
+    func stopMicrophone() {
+        guard let session = microphoneSession else { return }
+        microphoneSession = nil; microphoneOn = false
+        microphoneFeed?.stop(); microphoneFeed = nil
+        audio.stop()
+        Task.detached { session.stop() }
+    }
 
     func loadApps(allIcons: Bool = false) {
         withPhone("Reading the list of apps…") { [weak self] adb, serial, file in
@@ -413,16 +438,39 @@ struct CameraView: View {
                 .background(Theme.gradient(0x0d2b3a, 0x0b5566), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 MirrorStatus(mirror: mirror)
                 SystemCameraCard(camera: mirror.systemCamera)
-                SystemMicrophoneCard()
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
                         SettingText(title: "Camera", subtitle: "Which side of the phone")
                         Picker("Camera", selection: $mirror.frontCamera) { Text("Back").tag(false); Text("Front").tag(true) }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
                             .onChange(of: mirror.frontCamera) { mirror.restartCamera() }
                     }
-                    SettingToggle(title: "Send the phone's microphone", subtitle: "Sound comes with the picture", isOn: $mirror.microphone)
-                        .onChange(of: mirror.microphone) { mirror.restartCamera() }
-                    SettingToggle(title: "Play the microphone on this Mac", subtitle: "Use headphones", isOn: $mirror.hearMicrophone).disabled(!mirror.microphone)
+                }.card(padding: 18)
+            }.padding(2)
+        }
+    }
+}
+
+struct MicrophoneView: View {
+    @Bindable var mirror: PhoneMirror
+    let connected: Bool
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                PageHeader(symbol: "mic", title: "Phone microphone", subtitle: "Works with or without the camera") {
+                    if mirror.microphoneOn { Button("Turn microphone off", systemImage: "stop.fill") { mirror.stopMicrophone() }.buttonStyle(.pill) }
+                    else { Button("Turn microphone on", systemImage: "mic.fill") { mirror.startMicrophone() }.buttonStyle(.primaryPill).disabled(!connected || mirror.busy) }
+                }
+                VStack(spacing: 10) {
+                    Image(systemName: mirror.microphoneOn ? "mic.fill" : "mic.slash").font(.system(size: 56, weight: .light)).accessibilityHidden(true)
+                    Text(mirror.microphoneOn ? "Microphone is on" : "Microphone is off").font(.system(size: 15, weight: .semibold))
+                    Text(mirror.microphoneOn ? "It stays on when the Wasla window is closed" : "Turn it on to use your phone as a microphone").font(.system(size: 12.5)).foregroundStyle(Theme.hex(0xc7dbe6))
+                }
+                .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 220)
+                .background(Theme.gradient(0x0d2b3a, 0x0b5566), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                MirrorStatus(mirror: mirror)
+                SystemMicrophoneCard()
+                VStack(alignment: .leading, spacing: 16) {
+                    SettingToggle(title: "Play the microphone on this Mac", subtitle: "Use headphones", isOn: $mirror.hearMicrophone)
                 }.card(padding: 18)
             }.padding(2)
         }

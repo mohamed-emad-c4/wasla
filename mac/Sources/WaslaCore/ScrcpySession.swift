@@ -130,14 +130,19 @@ public final class ScrcpySession: @unchecked Sendable {
             if !p.isRunning { break }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        guard let video = first else { throw ScrcpyError(failure()) }
-        try keep(video)
+        guard let main = first else { throw ScrcpyError(failure()) }
+        try keep(main)
         var audio: Socket?, input: Socket?
-        if Scrcpy.hasAudio(source) { guard let socket = Socket(port: number) else { throw ScrcpyError(failure()) }; try keep(socket); audio = socket }
+        // The first socket carries the video, or the sound when there is no video.
+        if Scrcpy.hasAudio(source) {
+            if Scrcpy.hasVideo(source) { guard let socket = Socket(port: number) else { throw ScrcpyError(failure()) }; try keep(socket); audio = socket }
+            else { audio = main }
+        }
         if Scrcpy.hasControl(source) { guard let socket = Socket(port: number) else { throw ScrcpyError(failure()) }; try keep(socket); input = socket }
-        guard video.read(64) != nil, let codec = video.read(4), codec.reduce(0, { $0 << 8 | UInt32($1) }) == Scrcpy.h264 else { throw ScrcpyError(failure()) }
+        guard main.read(64) != nil else { throw ScrcpyError(failure()) }
+        if Scrcpy.hasVideo(source) { guard let codec = main.read(4), codec.reduce(0, { $0 << 8 | UInt32($1) }) == Scrcpy.h264 else { throw ScrcpyError(failure()) } }
         lock.withLock { control = input }
-        Thread.detachNewThread { [self] in readVideo(video) }
+        if Scrcpy.hasVideo(source) { Thread.detachNewThread { [self] in readVideo(main) } }
         if let audio { Thread.detachNewThread { [self] in readAudio(audio) } }
         if let input {
             // The phone may send its clipboard here; it has to be read so the server is never blocked.
@@ -169,6 +174,8 @@ public final class ScrcpySession: @unchecked Sendable {
         end()
     }
     private func readAudio(_ socket: Socket) {
+        // With no video, the end of the sound is the end of the session.
+        defer { if !Scrcpy.hasVideo(source) { end() } }
         let log = Logger(subsystem: "dev.wasla.mac", category: "audio")
         guard let codec = socket.read(4) else { log.notice("the phone closed the sound stream"); return }
         let id = codec.reduce(0, { $0 << 8 | UInt32($1) })

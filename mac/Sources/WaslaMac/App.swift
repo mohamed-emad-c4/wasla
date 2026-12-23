@@ -187,10 +187,10 @@ import WaslaCore
             if self.initialStatus, self.model.status != nil { self.initialStatus = false; if self.model.status?.peer != nil { self.showWindow(.home) } }
         }
         model.statusChanged?()
-        model.screen?.cameraChanged = { [weak button] on in
+        model.screen?.liveStateChanged = { [weak button] camera, microphone in
             button?.imagePosition = .imageLeading
-            button?.title = on ? " ●" : ""
-            button?.toolTip = on ? "The phone camera is on" : nil
+            button?.title = camera || microphone ? " ●" : ""
+            button?.toolTip = camera && microphone ? "The phone camera and microphone are on" : camera ? "The phone camera is on" : microphone ? "The phone microphone is on" : nil
         }
     }
     func applicationWillTerminate(_ notification: Notification) { model.disk?.eject(); model.screen?.closeAll() }
@@ -245,6 +245,7 @@ struct ContentView: View {
                 if let screen = model.screen { MenuRow(title: "Show phone screen", symbol: "rectangle.on.rectangle") { screen.show(.screen, title: "Phone screen"); model.openWindow?(.home) }.disabled(!connected) }
                 if let links = model.links { MenuRow(title: "Send browser page to phone", symbol: "link") { links.send() }.disabled(!connected) }
                 if let screen = model.screen, screen.open.contains(.camera) { MenuRow(title: "Turn camera off", symbol: "video.slash") { screen.close(.camera) } }
+                if let screen = model.screen, screen.microphoneOn { MenuRow(title: "Turn microphone off", symbol: "mic.slash") { screen.stopMicrophone() } }
                 MenuRow(title: model.ringTitle, symbol: "bell.and.waves.left.and.right") { model.toggleRing() }.disabled(!connected)
                 MenuRow(title: "Browse phone files", symbol: "folder") { model.openWindow?(.files) }
                 MenuRow(title: "Open Wasla", symbol: "house") { model.openWindow?(.home) }
