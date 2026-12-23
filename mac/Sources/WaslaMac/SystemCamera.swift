@@ -3,6 +3,7 @@ import SystemExtensions
 import CoreMediaIO
 @preconcurrency import AVFoundation
 import VideoToolbox
+import os
 
 /// Installs the camera extension (Sources/wasla-camera) and tells the Camera page how that went.
 @MainActor @Observable final class SystemCamera: NSObject, OSSystemExtensionRequestDelegate {
@@ -37,6 +38,10 @@ final class CameraFeed: @unchecked Sendable {
     private static let deviceUID = "6B0E3A52-6A0B-4E0C-9C1B-2F6A4B7D1E01"
     private let queue = DispatchQueue(label: "dev.wasla.camera-feed")
     private var on = false
+    private var received = 0, written = 0
+    private var lastState = ""
+    /// One line per change, in `log show --predicate 'subsystem == "dev.wasla.mac"'`.
+    private func note(_ state: String) { if state != lastState { lastState = state; Logger(subsystem: "dev.wasla.mac", category: "camera").notice("\(state, privacy: .public)") } }
     private var decoder: VTDecompressionSession?
     private var decoderFormat: CMFormatDescription?
     private var scaler: VTPixelTransferSession?
@@ -58,7 +63,10 @@ final class CameraFeed: @unchecked Sendable {
     }
 
     private func decode(_ sample: CMSampleBuffer) {
-        guard on, let format = CMSampleBufferGetFormatDescription(sample), connect() else { return }
+        received += 1
+        if received % 90 == 1 { lastState = ""; note("frames from phone \(received), written \(written), queue \(output.map { CMSimpleQueueGetCount($0.buffers) } ?? -1)") }
+        guard on, let format = CMSampleBufferGetFormatDescription(sample) else { note("dropped: feed off or no format"); return }
+        guard connect() else { note("the Wasla camera device or its sink is not available"); return }
         if decoder == nil || !CMFormatDescriptionEqual(format, otherFormatDescription: decoderFormat) {
             if let decoder { VTDecompressionSessionInvalidate(decoder) }
             decoder = nil
@@ -69,7 +77,7 @@ final class CameraFeed: @unchecked Sendable {
         guard let decoder else { return }
         // Without the asynchronous flag the handler runs before this returns, on this queue.
         VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { [weak self] status, _, image, _, _ in
-            guard status == noErr, let image else { return }
+            guard status == noErr, let image else { self?.note("decode failed \(status)"); return }
             self?.write(image)
         }
     }
@@ -94,7 +102,7 @@ final class CameraFeed: @unchecked Sendable {
         CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: pixels, formatDescription: format, sampleTiming: &timing, sampleBufferOut: &frame)
         guard let frame else { return }
         let retained = Unmanaged.passRetained(frame)
-        if CMSimpleQueueEnqueue(output.buffers, element: retained.toOpaque()) != noErr { retained.release() }
+        if CMSimpleQueueEnqueue(output.buffers, element: retained.toOpaque()) != noErr { retained.release() } else { written += 1 }
     }
 
     /// Finds the extension's device and starts its sink, the second of its two streams.
@@ -103,7 +111,7 @@ final class CameraFeed: @unchecked Sendable {
         let system = CMIOObjectID(kCMIOObjectSystemObject)
         for device in Self.objects(system, kCMIOHardwarePropertyDevices) where Self.string(device, kCMIODevicePropertyDeviceUID) == Self.deviceUID {
             let streams = Self.objects(device, kCMIODevicePropertyStreams)
-            guard streams.count == 2 else { return false }
+            guard streams.count == 2 else { note("the device has \(streams.count) streams"); return false }
             var buffers: Unmanaged<CMSimpleQueue>?
             guard CMIOStreamCopyBufferQueue(streams[1], { _, _, _ in }, nil, &buffers) == noErr, let buffers,
                   CMIODeviceStartStream(device, streams[1]) == noErr else { return false }
