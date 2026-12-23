@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/mohamed-emad-c4/wasla/releases/latest"><img src="https://img.shields.io/github/v/release/mohamed-emad-c4/wasla?color=1a73e8" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue" alt="PolyForm Noncommercial 1.0.0"></a>
   <img src="https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white" alt="macOS 15 or later">
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Android 10 or later">
   <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6">
@@ -103,6 +104,10 @@ Same Wi-Fi only. Call audio stays on the phone. Phone-to-Mac clipboard takes one
 ## Documentation
 
 [Setup](docs/SETUP.md) · [Requirements](docs/REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Protocol](protocol/PROTOCOL.md)
+
+## License
+
+Wasla is **source available** under the [PolyForm Noncommercial License 1.0.0](LICENSE): you may use, change and share it for any noncommercial purpose, but not sell it or use it commercially. The bundled `scrcpy-server` keeps its own Apache 2.0 license. Pull requests are welcome, see [CONTRIBUTING](CONTRIBUTING.md).
 
 ## Credits
 
