@@ -1,118 +1,49 @@
-# متطلبات وَصلة
+# Requirements
 
-نسخة 8 · 2026-12-23 · متوافق عليها. F1 وF2 وF4 وF6 اتعملوا، والشغال دلوقتي: F3 وF5 وF7–F15 (محمد وافق ينفذوا ورا بعض).
+One app for one user that links their Android phone to their Mac on the same Wi-Fi, and fixes what other tools get wrong: looks, setup, dropped connections and features scattered across apps.
 
-## الهدف
-برنامج واحد لمستخدم واحد، يربط موبايله الأندرويد بالماك على نفس الواي فاي، ويحل أربع مشاكل في الأدوات الموجودة: الشكل، والإعداد، وفصل الاتصال، وتشتت المميزات.
+## Features
 
-## النسخة الأولى (MVP)
-
-| الكود | الميزة | المطلوب | تعتبر خلصت لما |
-| --- | --- | --- | --- |
-| F1 | الربط | مسح QR مرة واحدة، وبعدها الجهازين يلاقوا بعض لوحدهم | بعد سكون الماك أو تغيير الشبكة يرجع يتصل من غير أي ضغطة |
-| F2 | الملفات | سحب وإفلات من الماك، و"مشاركة" من الموبايل، مع شريط تقدم | ملف كبير يوصل في الاتجاهين سليم |
-| F3 | الحافظة | من الماك للموبايل تلقائي، ومن الموبايل للماك بضغطة | النص المنسوخ يتلزق على الجهاز التاني |
-| F4 | الإشعارات | تظهر على الماك، مع مسح ورد لو التطبيق بيسمح | المسح على الماك يمسح من الموبايل |
-| F5 | الشاشة | عرض الموبايل والتحكم فيه بالماوس والكيبورد | تقدر تفتح تطبيق وتكتب فيه من الماك |
-| F6 | تصفّح الملفات | شباك رئيسي على الماك تتصفّح منه ملفات الموبايل، تنزّل وترفع | تنزّل فولدر وترفع ملف في فولدر تختاره |
-
-## F4 الإشعارات: التفاصيل
-دي اختيارات افتراضية محمد وافق نبدأ بيها، ويقدر يغيرها:
-- كل التطبيقات بتبعت، ومحمد يقفل اللي مش عايزه من شاشة في تطبيق الموبايل.
-- نص الرسالة بيظهر على الماك كامل.
-- لوجو التطبيق اللي الإشعار جاي منه بيظهر صورة صغيرة على يمين إشعار الماك (الأيقونة الأساسية بتفضل وَصلة، ده قيد من macOS).
-- المسح على الماك يمسح من الموبايل، والمسح على الموبايل يشيله من الماك.
-- الإشعارات المستمرة (موسيقى، تحميل، خدمات الخلفية) مش بتتبعت.
-- أكواد التحقق (OTP) ممكن أندرويد يخفي نصها، فمش مضمونة.
-
-## F6 تصفّح الملفات والشباك الرئيسي: التفاصيل
-محمد وافق عليها يوم 2026-12-22. المطلوب إنها تأدي الوظيفة، والشكل يتحسن بعدين.
-- شباك رئيسي على الماك (Home, Phone files, Transfers, Notifications, Settings) يتفتح من قايمة شريط القوائم، ومع التشغيل لو الموبايل متربط. أيقونة في الـ Dock طول ما هو مفتوح.
-- التصفّح في مساحة التخزين المشتركة بس. محتاج إذن "All files access" على الموبايل، وفيه زرار "File browsing" يقفله.
-- التنزيل بيروح Downloads على الماك. الرفع في الفولدر المفتوح، ومفيش ملف بيتكتب فوق ملف.
-
-## F3 وF5 وF7–F15: التفاصيل
-محمد وافق عليها يوم 2026-12-22. المطلوب إنها تأدي الوظيفة.
-
-| الكود | الميزة | المطلوب |
+| Code | Feature | What it must do |
 | --- | --- | --- |
-| F3 | الحافظة | من الماك للموبايل تلقائي. من الموبايل للماك بضغطة (زرار Quick Settings أو من التطبيق) |
-| F5 | الشاشة | زرار على الماك يفتح شاشة الموبايل في شباك من وَصلة |
-| F7 | حالة الموبايل | البطارية والشحن على الماك، وتنبيه عند 15% |
-| F8 | فين موبايلي | يرنّ حتى لو صامت، وزرار إيقاف على الجهازين |
-| F9 | إرسال لينك | صفحة المتصفح على الماك تتفتح على الموبايل (بضغطة على إشعار)، و"مشاركة" لينك من الموبايل تفتحه على الماك |
-| F10 | التحكم في ميديا الموبايل | تشغيل/إيقاف والتالي والسابق وصوت الموبايل من الماك |
-| F11 | معرض الصور | كل صور الموبايل على الماك من الأحدث، بتتحمّل وإنت بتنزل، وتنزّل منها |
-| F12 | نقل الصور تلقائي | كل صورة كاميرا جديدة تتحفظ في Downloads/Wasla Photos. مقفول لحد ما يتفعّل من الموبايل |
-| F13 | سكانر | تصوّر ورقة بالموبايل توصل PDF على الماك |
-| F14 | الموبايل ريموت | صوت الماك والعروض التقديمية من الموبايل |
-| F15 | المكالمات | مين بيتصل على الماك، ورفض أو كتم الرنة |
+| F1 | Pairing | Scan a QR once; reconnect by itself after sleep or a network change |
+| F2 | Files | Drag and drop from the Mac, Share from the phone, with progress |
+| F3 | Clipboard | Mac to phone automatically, phone to Mac with one tap |
+| F4 | Notifications | Show on the Mac with app icon; dismiss and reply; choose which apps |
+| F5 | Screen | See and control the phone inside a Wasla window |
+| F6 | File browsing | Browse, download and upload shared storage; a switch on the phone turns it off; nothing is overwritten by an upload |
+| F7, F8 | Phone status, find | Battery with a 15% alert; ring even when silent |
+| F9, F10 | Links, media | Send pages both ways; control playback and volume |
+| F11, F12 | Photos | Gallery newest first; optional automatic transfer to `Downloads/Wasla Photos` |
+| F13, F14 | Scanner, remote | Paper to PDF on the Mac; phone controls Mac volume and slides |
+| F15 | Incoming calls | See the caller on the Mac, reject or silence |
+| F16 | SMS | Read and send; nothing is sent without pressing Send |
+| F17 | App windows | Open one Android app in its own window with its real icon; the phone screen stays as it is |
+| F18 | Finder | Phone storage as a volume, served locally |
+| F19 | Camera and mic | Each has its own switch; both can appear to other Mac apps as "Wasla" |
+| F24 | Verification codes | A code received by SMS is copied on the Mac, marked secret, never logged; can be turned off |
+| F33, F34 | Calls, contacts | Call history and contact search; dial from the Mac, talk on the phone |
+| F35, F36 | Scheduled messages, quick replies | The phone sends; never twice; ask first if more than 10 minutes late |
+| F37, F38 | Resume, history | Broken transfers continue, even after the Mac app restarts |
+| F39, F40 | Photo sizes, editing | Send original or JPEG; edit a phone file on the Mac, keeping both copies on conflict |
+| F52 | Right-click send | "Send to Phone with Wasla" on files (not folders) |
 
-## F16–F19: التفاصيل
-محمد وافق عليها يوم 2026-12-22.
+## Camera and microphone timer
 
-| الكود | الميزة | المطلوب |
-| --- | --- | --- |
-| F16 | الرسايل SMS | تقرا المحادثات على الماك وتبعت منها. مفيش إرسال غير بضغطة Send من محمد |
-| F17 | تطبيق أندرويد في شباك | تختار تطبيق من الماك يتفتح في شباك لوحده، وشاشة الموبايل تفضل زي ما هي. كل تطبيق بأيقونته الحقيقية، ولو مش متاحة أول حرف من اسمه |
-| F18 | الموبايل في Finder | مساحة التخزين المشتركة تظهر كدرايف (WebDAV محلي، من غير حساب مطوّر) |
-| F19 | كاميرا ومايك الموبايل | تشوف الكاميرا وتسمع المايك جوه وَصلة. تظهر ككاميرا حقيقية للماك اسمها "Wasla" في Zoom وFaceTime وغيرهم، والكاميرا متشغلة من جوه وَصلة (Camera Extension) |
+Each runs for one minute, then a Mac notification offers more time (15 min, 30 min, 1 hour or a chosen time, at most 12 hours). With no answer in 30 seconds it turns off. Closing the camera window does not turn it off, and the menu bar shows that it is on.
 
-F5 وF17 وF19 كلهم جوه شبابيك وَصلة (محمد طلب كده يوم 2026-12-22). الماك ده معندوش هوية توقيع ولا حساب Apple Developer، فمفيش File Provider، والـ Camera Extension اتأجلت وقتها. يوم 2026-12-23 محمد فعّل حساب Apple Developer وطلب الكاميرا تشتغل على الماك. محمد طلب المايك كمان (2026-12-23): يظهر للماك كمايك اسمه "Wasla". المايك ليه قسم لوحده (Microphone) وزرار تشغيل وقفل منفصل عن الكاميرا (طلبه 2026-12-23)، وكل واحد يشتغل من غير التاني أو الاتنين مع بعض. قفل شباك الكاميرا ما يقفلهاش: تفضل شغالة لحد Turn camera off أو قفل وَصلة، وعلامة في شريط القوائم تبيّن إن الكاميرا أو المايك شغالين. مؤقت (طلبه 2026-12-23) لكل واحد لوحده: أول ما يتشغّل يفضل دقيقة، وبعدها يجيله إشعار على الماك يمدّد (15 دقيقة، نص ساعة، ساعة، أو وقت يختاره) أو يقفل. لو ما ردّش في 30 ثانية يقفل. ممكن يختار المدة أو الوقت من الصفحة قبل التشغيل وهو شغال، وأقصى وقت 12 ساعة، والوقت الباقي ظاهر في الصفحة وشريط القوائم. لو الإشعارات مقفولة تفتح صفحته على الماك. المايك بيتسطّب بزرار في صفحة Microphone، ومحتاج باسورد الماك. إضافة Chrome اتشالت بطلبه (2026-12-22).
+## Qualities
 
-## F33–F40 التفاصيل
-محمد وافق عليها يوم 2026-12-22 ("من 33 لحد 40"). 41 مش متوافق عليها.
+- **N1 Looks:** a native menu bar app on the Mac and a native-feeling Android app.
+- **N2 Stability:** reconnects by itself.
+- **N3 Security:** all traffic encrypted; nothing connects without the QR.
+- **N4 Privacy:** no external server, no account.
+- **N5 Language:** both apps are in English.
 
-| الكود | الميزة | المطلوب |
-| --- | --- | --- |
-| F33 | سجل المكالمات | المكالمات الواردة والصادرة والفايتة على الماك، من الأحدث |
-| F34 | جهات الاتصال | تدوّر على اسم أو رقم من الماك، وتتصل (المكالمة بتطلع من الموبايل) أو تبعت رسالة |
-| F35 | رسايل مجدولة | تتحدد من الماك، وتتحفظ وتتبعت من الموبايل، وتقدر تشوفها وتلغيها من الاتنين. مفيش إرسال مرتين، واللي فات معاده بأكتر من 10 دقايق يسألك الأول |
-| F36 | ردود جاهزة | قايمة تعدلها على الماك، للرسايل والإشعارات |
-| F37 | استكمال النقل | النقل اللي انقطع يكمّل من مكانه، حتى لو Wasla على الماك اتقفلت |
-| F38 | سجل النقل | كل اللي اتبعت واستلمته، بالتاريخ والنتيجة |
-| F39 | ضغط وتحويل الصور | قبل النقل في الاتجاهين: الأصلية، أو JPEG، أو JPEG أصغر |
-| F40 | تعديل ملف في مكانه | تعدّل ملف الموبايل على الماك ويتحفظ في نفس المكان. انقطاع النت مايضيعش حاجة، ولو الملف اتغير على الموبايل النسختين يفضلوا |
+## Look
 
-## F24 وF52 التفاصيل
-محمد وافق عليهم يوم 2026-12-23. الرقمين من قايمة الأفكار.
+The reference is `design/ui-v3/`. The Mac follows Apple's own apps: grouped sidebar, system toolbar, tables, forms and colors, with Settings in its own window. The phone uses Material 3 in a One UI layout. Each name or message takes its direction from its first letter.
 
-| الكود | الميزة | المطلوب |
-| --- | --- | --- |
-| F24 | كود التحقق | الكود اللي يوصل الموبايل يتنسخ على الماك لوحده، ومعاه إشعار صغير بالكود ومنين. فيه زرار يقفل الميزة في Settings. الكود ما يتكتبش في أي log، ويتعلّم في الحافظة كحاجة سرية، وما يرجعش للموبايل. المضمون رسايل SMS. أكواد التطبيقات التانية أندرويد بيخبي نصها غالبًا |
-| F52 | إرسال بكليك يمين | كليك يمين على ملف أو أكتر في الماك، "Send to Phone with Wasla". الملفات بس، مش الفولدرات |
+## Targets and later work
 
-## الشكل (نسخة 3 من التصميم)
-محمد وافق عليها يوم 2026-12-23 ("نفّذه")، والمرجع `design/ui-v3/`.
-- الماك زي تطبيقات أبل: sidebar مقسوم بعناوين، toolbar النظام، جداول وقوايم ونماذج النظام، وألوان وخط النظام. مفيش خلفيات متدرجة ولا كروت زجاج.
-- Home اسمها Overview. Settings في شباك لوحده بيفتح بـ ⌘,. قايمة شريط القوائم menu عادية.
-- الموبايل Android أصلي (Material 3 بتقسيمة One UI).
-- قايمة اختيار تطبيقات الإشعارات على الموبايل بأيقونات التطبيقات الحقيقية.
-- اتجاه كل نص (اسم، رسالة، إشعار) من أول حرف فيه، والواجهة نفسها إنجليزي.
-
-## متطلبات غير وظيفية
-- **N1 الشكل:** تطبيق ماك أصلي في شريط القوائم، وتطبيق أندرويد بـ Flutter، والأجزاء اللي محتاجة نيتف بـ Kotlin.
-- **N2 الثبات:** يرجع يتصل لوحده.
-- **N3 الأمان:** كل الاتصال مشفّر، ومفيش جهاز يتوصل من غير الـ QR.
-- **N4 الخصوصية:** مفيش سيرفر خارجي ولا حساب.
-- **N5 اللغة:** واجهة التطبيقين بالإنجليزي بس.
-
-## الأجهزة المستهدفة
-- موبايل Samsung بأحدث أندرويد (16 أو 17، لسه هيتأكد).
-- الماك الحالي.
-
-## ترتيب التنفيذ
-بنبني ميزة واحدة في المرة ونجرّبها قبل اللي بعدها. كل ميزة بتبدأ بموافقة محمد.
-
-1. F1 الربط والاتصال الثابت (ونستخدمه كام يوم)
-2. F2 وF4 (بالتوازي، كل واحدة في branch لوحدها)
-3. F3
-4. F5
-
-تجربة scrcpy اللاسلكي على الموبايل متأجلة لحد قبل F5.
-
-## بعد كده (مش دلوقتي)
-- نقل بكابل USB، الاتصال من بره البيت.
-
-## (مفتوح)
-- موديل الموبايل بالظبط، وإصدار الأندرويد (16 ولا 17).
+A Samsung phone on a recent Android, and a Mac on macOS 15+. USB transfer and access from outside the home network are not planned yet.
