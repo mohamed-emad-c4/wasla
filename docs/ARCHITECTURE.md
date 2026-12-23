@@ -88,6 +88,14 @@
 | صور أصغر | ImageIO قبل الإرسال | `ImageDecoder` من شباك "مشاركة" ومن Photos |
 | تعديل ملف | نسخة شغل محلية، ومحرر نص جوه وَصلة أو تطبيق الماك | كتابة في ملف مؤقت، تأكيد SHA-256، مقارنة النسخة الأصلية، وبعدين استبدال |
 
+## مميزات F24 وF52
+| الميزة | على الماك | على الموبايل |
+| --- | --- | --- |
+| كود التحقق | رسالة `otp` تتحط في NSPasteboard بعلامة `org.nspasteboard.ConcealedType`، وإشعار | مراقبة `content://sms` (إذن READ_SMS الموجود)، والإشعارات اللي أندرويد ما خباش نصها. استخراج الكود في `core/Otp.kt`، والكود بس هو اللي بيتبعت |
+| كليك يمين | macOS Service (`NSServices` في Info.plist)، من غير extension ولا تسجيل جديد في حساب المطوّر | مفيش |
+
+أندرويد 17 بيأخّر رسايل الأكواد 3 ساعات عن التطبيقات اللي `targetSdk` بتاعها 37 أو أعلى. علشان كده Wasla لازم يفضل على 36.
+
 ## الواجهة (نسخة 3 من التصميم)
 - الماك: `NavigationSplitView` و`Table` و`Form` والـ toolbar من SwiftUI. الشباك الرئيسي `NSWindow` والـ toolbar بيتوصل بيه بـ `sceneBridgingOptions`. Settings شباك `NSTabViewController` لوحده. شريط القوائم `NSMenu`. صفحة Camera بتعرض نفس فريمات شباك الكاميرا.
 - الموبايل: Flutter بـ Material 3. أيقونات قايمة تطبيقات الإشعارات بترجع من `PackageManager` على قناة `dev.wasla/notifications`.

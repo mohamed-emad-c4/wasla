@@ -29,6 +29,13 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSUIElement</key><true/>
+<key>NSServices</key><array><dict>
+  <key>NSMenuItem</key><dict><key>default</key><string>Send to Phone with Wasla</string></dict>
+  <key>NSMessage</key><string>sendToPhone</string>
+  <key>NSPortName</key><string>Wasla</string>
+  <key>NSSendFileTypes</key><array><string>public.data</string></array>
+  <key>NSRequiredContext</key><dict/>
+</dict></array>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>NSAppleEventsUsageDescription</key><string>Wasla reads the address of the page you send to your phone, and changes the volume when you use the phone as a remote.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Wasla connects to your phone on your local network.</string>

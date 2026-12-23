@@ -15,7 +15,7 @@ import WaslaCore
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
         tabs.addTabViewItem(item)
     }
-    add("General", "gearshape", height: 450, GeneralSettings(model: model))
+    add("General", "gearshape", height: 500, GeneralSettings(model: model))
     add("Phone", "iphone", height: 160, PhoneSettings(model: model))
     add("Quick Replies", "text.bubble", height: 340, RepliesSettings(replies: model.replies))
     let window = NSWindow(contentViewController: tabs)
@@ -36,6 +36,12 @@ struct GeneralSettings: View {
                     Toggle(isOn: Binding(get: { clipboard.enabled }, set: { clipboard.setEnabled($0) })) {
                         Text("Share clipboard with phone")
                         Text(clipboard.note.isEmpty ? "Copy on one, paste on the other." : clipboard.note)
+                    }
+                }
+                if let codes = model.codes {
+                    Toggle(isOn: Binding(get: { codes.enabled }, set: { codes.setEnabled($0) })) {
+                        Text("Copy verification codes")
+                        Text("A code that reaches the phone by SMS is ready to paste here.")
                     }
                 }
                 if let remote = model.remote {

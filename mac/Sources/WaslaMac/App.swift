@@ -21,6 +21,7 @@ import WaslaCore
     var phoneFeatures: PhoneFeatures?
     var notifications: MacNotifications?
     var clipboard: ClipboardSync?
+    var codes: CodeCopier?
     var screen: PhoneMirror?
     var links: LinkSharing?
     var media: MediaControl?
@@ -48,6 +49,7 @@ import WaslaCore
             }
             if let server {
                 clipboard = ClipboardSync(server: server)
+                codes = CodeCopier(server: server)
                 screen = PhoneMirror(server: server)
                 links = LinkSharing(server: server)
                 media = MediaControl(server: server)
@@ -120,6 +122,19 @@ import WaslaCore
         let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
         return PhotoSize.allCases.indices.contains(index) ? PhotoSize.allCases[index] : nil
     }
+    /// From Finder's right click. Says what happens, because no window is in front.
+    func sendFromFinder(_ urls: [URL], attempt: Int = 0) {
+        // The click can be what starts the app: wait for the server to say whether a phone is paired.
+        if status == nil, attempt < 20 {
+            Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.sendFromFinder(urls, attempt: attempt + 1) } }
+            return
+        }
+        guard status?.peer != nil else { notify("Nothing was sent", "Pair a phone before sending files.", id: "wasla-send"); return }
+        let what = urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files"
+        if status?.connected == true { notify("Sending to your phone", what, id: "wasla-send") }
+        else { notify("Waiting for your phone", "\(what) will be sent when it connects.", id: "wasla-send") }
+        send(urls)
+    }
     func chooseFiles() {
         guard status?.peer != nil else { error = "Pair a phone before sending files."; return }
         let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = false
@@ -191,6 +206,7 @@ import WaslaCore
             if self.initialStatus, self.model.status != nil { self.initialStatus = false; if self.model.status?.peer != nil { self.showWindow(.overview) } }
         }
         model.statusChanged?()
+        NSApp.servicesProvider = self
         model.screen?.timeIsUp = { [weak self] live in self?.showTimeIsUp(live) }
         model.notifications?.liveAnswer = { [weak self] live, answer in
             guard let self, let screen = self.model.screen else { return }
@@ -203,6 +219,11 @@ import WaslaCore
             button?.title = self?.model.screen?.menuTitle ?? ""
             button?.toolTip = camera && microphone ? "The phone camera and microphone are on" : camera ? "The phone camera is on" : microphone ? "The phone microphone is on" : nil
         }
+    }
+    /// "Send to Phone with Wasla" in Finder's right-click menu (NSServices in Info.plist).
+    @objc func sendToPhone(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        if urls.isEmpty { error.pointee = "No files to send." } else { model.sendFromFinder(urls) }
     }
     /// Without a banner to answer, the page with the question comes forward.
     private func showTimeIsUp(_ live: Live) {
