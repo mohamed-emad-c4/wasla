@@ -35,8 +35,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>NSBonjourServices</key><array><string>_wasla._tcp</string></array>
 </dict></plist>
 PLIST
-# The system camera needs a paid Apple Developer team: WASLA_TEAM, WASLA_IDENTITY, and one
-# provisioning profile each in WASLA_APP_PROFILE and WASLA_CAMERA_PROFILE. Without WASLA_TEAM
+# The system camera needs a paid Apple Developer team: WASLA_TEAM, WASLA_IDENTITY, and the app's
+# provisioning profile in WASLA_APP_PROFILE (the extension needs none). Without WASLA_TEAM
 # the app is signed ad hoc and carries no extension.
 rm -rf "$APP/Contents/Library/SystemExtensions" "$APP/Contents/embedded.provisionprofile"
 if [ -z "${WASLA_TEAM:-}" ]; then
@@ -47,7 +47,6 @@ else
   mkdir -p "$EXT/Contents/MacOS"
   cp "$BIN/wasla-camera" "$EXT/Contents/MacOS/dev.wasla.mac.camera"
   cp "$WASLA_APP_PROFILE" "$APP/Contents/embedded.provisionprofile"
-  cp "$WASLA_CAMERA_PROFILE" "$EXT/Contents/embedded.provisionprofile"
   cat > "$EXT/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -65,20 +64,18 @@ else
 PLIST
   plutil -insert NSCameraUsageDescription -string "Wasla sends your phone's camera to the Wasla camera on this Mac." "$APP/Contents/Info.plist"
   plutil -insert NSSystemExtensionUsageDescription -string "Adds your phone as a camera." "$APP/Contents/Info.plist"
-  entitlements() { # $1 bundle id, $2 the lines only that bundle needs
+  entitlements() { # $1 the lines that differ between the two bundles
     cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>com.apple.application-identifier</key><string>$WASLA_TEAM.$1</string>
-<key>com.apple.developer.team-identifier</key><string>$WASLA_TEAM</string>
 <key>com.apple.security.application-groups</key><array><string>$GROUP</string></array>
-$2
+$1
 </dict></plist>
 PLIST
   }
-  entitlements dev.wasla.mac.camera "<key>com.apple.security.app-sandbox</key><true/>" > "$TMP/camera.entitlements"
-  entitlements dev.wasla.mac "<key>com.apple.developer.system-extension.install</key><true/><key>com.apple.security.device.camera</key><true/><key>com.apple.security.automation.apple-events</key><true/>" > "$TMP/app.entitlements"
+  entitlements "<key>com.apple.security.app-sandbox</key><true/>" > "$TMP/camera.entitlements"
+  entitlements "<key>com.apple.application-identifier</key><string>$WASLA_TEAM.dev.wasla.mac</string><key>com.apple.developer.team-identifier</key><string>$WASLA_TEAM</string><key>com.apple.developer.system-extension.install</key><true/><key>com.apple.security.device.camera</key><true/><key>com.apple.security.automation.apple-events</key><true/>" > "$TMP/app.entitlements"
   codesign --force --options runtime --entitlements "$TMP/camera.entitlements" --sign "$WASLA_IDENTITY" "$EXT"
   codesign --force --options runtime --entitlements "$TMP/app.entitlements" --sign "$WASLA_IDENTITY" "$APP"
 fi
