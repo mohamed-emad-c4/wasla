@@ -152,6 +152,8 @@ import WaslaCore
             for attempt in 0..<3 {
                 let services = Adb.services(ScrcpySession.adbRun(adb, ["mdns", "services"]).output)
                 if let serial = Adb.serial(host: host, devices: Adb.devices(ScrcpySession.adbRun(adb, ["devices"]).output), services: services) { return serial }
+                // adb can lose its discovery list while a device stays connected, so ask each one for its address.
+                for device in Adb.devices(ScrcpySession.adbRun(adb, ["devices"]).output) where ScrcpySession.adbRun(adb, ["-s", device, "shell", "ip", "-f", "inet", "addr"]).output.contains(" " + host + "/") { return device }
                 for service in services where service.address.hasPrefix(host + ":") { _ = ScrcpySession.adbRun(adb, ["connect", service.address]) }
                 // The adb server needs a moment to discover devices right after it starts.
                 if attempt < 2 { try? await Task.sleep(for: .seconds(1)) }
