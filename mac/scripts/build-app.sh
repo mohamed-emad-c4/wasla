@@ -35,6 +35,26 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>NSBonjourServices</key><array><string>_wasla._tcp</string></array>
 </dict></plist>
 PLIST
+# The "Wasla" microphone, carried inside the app until the Camera page installs it.
+MIC="$APP/Contents/Resources/Wasla.driver"
+rm -rf "$MIC"; mkdir -p "$MIC/Contents/MacOS"
+clang -bundle -O2 -fvisibility=hidden -mmacosx-version-min=15.0 MicDriver/WaslaMic.c -framework CoreAudio -framework CoreFoundation -o "$MIC/Contents/MacOS/Wasla"
+cat > "$MIC/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.wasla.mic</string>
+<key>CFBundleName</key><string>Wasla microphone</string>
+<key>CFBundleExecutable</key><string>Wasla</string>
+<key>CFBundlePackageType</key><string>BNDL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFPlugInFactories</key><dict><key>6B0E3A52-6A0B-4E0C-9C1B-2F6A4B7D1E10</key><string>WaslaMicFactory</string></dict>
+<key>CFPlugInTypes</key><dict><key>443ABAB8-E7B3-491A-B985-BEB9187030DB</key><array><string>6B0E3A52-6A0B-4E0C-9C1B-2F6A4B7D1E10</string></array></dict>
+</dict></plist>
+PLIST
+codesign --force --sign "${WASLA_IDENTITY:--}" "$MIC"
+
 # The system camera needs a paid Apple Developer team: WASLA_TEAM, WASLA_IDENTITY, and the app's
 # provisioning profile in WASLA_APP_PROFILE (the extension needs none). Without WASLA_TEAM
 # the app is signed ad hoc and carries no extension.

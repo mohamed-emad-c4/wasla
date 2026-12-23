@@ -20,6 +20,8 @@ import WaslaCore
     private let server: Server
     @ObservationIgnored private var windows: [Kind: PhoneWindow] = [:]
     @ObservationIgnored private let audio = PhonePlayer()
+    /// The same sound, into the Mac's "Wasla" microphone when it is installed.
+    @ObservationIgnored private let microphoneFeed = PhonePlayer(device: SystemMicrophone.deviceUID)
     let systemCamera = SystemCamera()
     init(server: Server) {
         self.server = server
@@ -70,7 +72,8 @@ import WaslaCore
             let window = PhoneWindow(session: session, title: title, portrait: kind != .camera)
             if kind == .camera {
                 let audio = self.audio
-                session.onAudio = { audio.play($0) }
+                let feedMicrophone = self.microphoneFeed
+                session.onAudio = { audio.play($0); feedMicrophone.play($0) }
                 // The same frames go to the window and to the Mac's "Wasla" camera.
                 let display = session.onVideo, feed = self.systemCamera.feed
                 session.onVideo = { sample in display?(sample); feed.send(sample) }
@@ -80,7 +83,7 @@ import WaslaCore
             window.closed = { [weak self] in
                 guard let self else { return }
                 self.windows[kind] = nil; self.open.remove(kind)
-                if kind == .camera { self.audio.stop(); self.systemCamera.feed.stop() }
+                if kind == .camera { self.audio.stop(); self.microphoneFeed.stop(); self.systemCamera.feed.stop() }
                 Task.detached { session.stop() }
             }
             do {
@@ -165,6 +168,9 @@ final class PhonePlayer: @unchecked Sendable {
     private var node: AVAudioPlayerNode?
     private var waiting = 0
     private var silent = false
+    /// The audio device to play into; nil is the Mac's own output.
+    private let device: String?
+    init(device: String? = nil) { self.device = device }
     var muted: Bool {
         get { queue.sync { silent } }
         set { queue.async { self.silent = newValue; if newValue { self.tearDown() } } }
@@ -175,6 +181,10 @@ final class PhonePlayer: @unchecked Sendable {
         guard !self.silent, let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2) else { return }
         if self.engine == nil {
             let engine = AVAudioEngine(), node = AVAudioPlayerNode()
+            if let uid = self.device {
+                guard var id = SystemMicrophone.device(uid), let unit = engine.outputNode.audioUnit,
+                      AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr else { return }
+            }
             engine.attach(node); engine.connect(node, to: engine.mainMixerNode, format: format)
             guard (try? engine.start()) != nil else { return }
             node.play(); self.engine = engine; self.node = node
@@ -389,6 +399,7 @@ struct CameraView: View {
                 .background(Theme.gradient(0x0d2b3a, 0x0b5566), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 MirrorStatus(mirror: mirror)
                 SystemCameraCard(camera: mirror.systemCamera)
+                SystemMicrophoneCard()
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
                         SettingText(title: "Camera", subtitle: "Which side of the phone")
